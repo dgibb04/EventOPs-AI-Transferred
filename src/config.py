@@ -1,0 +1,20 @@
+"""Configuration and environment variable management for EventOps AI."""
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
+
+LLM_MODEL = "gemini-3.1-flash-lite-preview"
+EMBEDDING_MODEL = "gemini-embedding-001"
+
+CHROMA_PERSIST_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "chroma_db")
+KNOWLEDGE_BASE_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "knowledge_base")
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "output_artifacts")
+
+CHROMA_COLLECTION_NAME = "eventops_knowledge_base"
+CHUNK_SIZE = 1000
+CHUNK_OVERLAP = 200
+RETRIEVER_K = 4

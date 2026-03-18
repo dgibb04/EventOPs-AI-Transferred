@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.env
+.venv/
+venv/
+chroma_db/
+output_artifacts/
+*.egg
+.DS_Store
+
+SE4471 – Group 3 Project Deliverable 1.pdf
+project.txt
+full-project-instructions.txt
+assignment1-instructions.txt
