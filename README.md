@@ -132,19 +132,23 @@ company is handling catering internally, boxed lunches delivered to the room. tw
 
 ## Architecture
 
-EventOps AI uses a **5-stage agentic workflow**:
+EventOps AI uses a **5-stage agentic workflow** exposed through a **7-step user interface**:
 
-1. **Semantic Parsing & Intake** — Parses unstructured user input into structured planning data
-2. **Interactive Clarification** — Generates targeted questions to fill information gaps
-3. **Module Decomposition** — Breaks topics into sequential learning modules using RAG-retrieved templates
-4. **Constraint Validation** — Audits the plan against venue/technical constraints, flags conflicts
-5. **Artifact Generation** — Produces deployment-ready Markdown curriculum + JSON coordination checklist
+1. **Describe Your Workshop** — Free-text input of workshop details
+2. **Review Extracted Details** — Review and correct the AI-extracted planning data (with correction loop)
+3. **Interactive Clarification** — Generates targeted questions to fill information gaps (skippable)
+4. **Module Decomposition** — Breaks topics into sequential learning modules using RAG-retrieved templates (with correction loop)
+5. **Constraint Validation** — Audits the plan against venue/technical constraints, flags conflicts (with conflict dismissal and re-validation loop)
+6. **Artifact Generation** — Produces deployment-ready Markdown curriculum + JSON coordination checklist
+7. **Completion** — View, download, and export all generated artifacts and event state
+
+Users can apply free-text corrections and re-run stages at steps 2, 4, and 5 without restarting the workflow. Individual conflicts can be dismissed with resolution notes.
 
 All stages read from and write to a shared **Event State Object** (JSON), ensuring consistency across the pipeline.
 
 ## Generated Outputs
 
-- **Curriculum Bundle (Markdown)**: Overview page, per-module pages, environment setup guide — with source citations
+- **Curriculum Bundle (Markdown)**: Overview page, per-module pages, environment setup guide — all files include inline knowledge base citations `[Source: document_name]`
 - **Coordination Checklist (JSON)**: Pre-event tasks, venue readiness checks, attendee communications, day-of run sheet, conflict flags
 
 ## Running Tests

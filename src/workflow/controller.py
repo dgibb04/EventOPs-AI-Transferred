@@ -366,15 +366,28 @@ def apply_module_corrections(event_state: EventState, user_corrections: str) -> 
 
 # ─── Stage 5: Artifact Generation ────────────────────────────────────────────
 
-def run_artifact_generation(event_state: EventState) -> dict:
-    """Stage 5: Generate the deployment-ready curriculum bundle (Markdown files)."""
+def run_artifact_generation(event_state: EventState) -> tuple[dict, list[str]]:
+    """Stage 5: Generate the deployment-ready curriculum bundle (Markdown files).
+
+    Returns the curriculum bundle dict and the list of RAG source filenames used.
+    """
     rag_context = retrieve_relevant_context(
         f"{event_state.workshop_topic} curriculum content setup guide"
     )
 
+    # Also retrieve topic-specific sources for broader citation coverage
+    topic_context = retrieve_relevant_context(
+        f"{event_state.workshop_topic} workshop syllabus template scheduling pacing"
+    )
+
+    # Merge contexts and deduplicate sources
+    all_sources = list(set(rag_context["sources"] + topic_context["sources"]))
+    combined_context = rag_context["context"] + "\n\n---\n\n" + topic_context["context"]
+
     prompt = ARTIFACT_GENERATION_PROMPT.format(
         event_state=event_state.to_json(),
-        rag_context=rag_context["context"],
+        rag_context=combined_context,
+        available_sources="\n".join(f"- {s}" for s in all_sources),
     )
 
     response = _invoke_llm(
@@ -383,7 +396,7 @@ def run_artifact_generation(event_state: EventState) -> dict:
     )
 
     curriculum_bundle = _parse_json_response(response)
-    return curriculum_bundle
+    return curriculum_bundle, all_sources
 
 
 def run_checklist_generation(event_state: EventState) -> dict:
@@ -414,6 +427,7 @@ class WorkflowController:
         self.validation_result = {}
         self.curriculum_bundle = {}
         self.coordination_checklist = {}
+        self.rag_sources = []
 
     def step_intake(self, user_input: str) -> tuple[EventState, list[str]]:
         """Run Stage 1: Intake."""
@@ -469,12 +483,12 @@ class WorkflowController:
         )
         return self.event_state, self.validation_result
 
-    def step_generation(self) -> tuple[dict, dict]:
+    def step_generation(self) -> tuple[dict, dict, list[str]]:
         """Run Stage 5: Artifact Generation."""
-        self.curriculum_bundle = run_artifact_generation(self.event_state)
+        self.curriculum_bundle, self.rag_sources = run_artifact_generation(self.event_state)
         self.coordination_checklist = run_checklist_generation(self.event_state)
         self.event_state.workflow_stage = "complete"
-        return self.curriculum_bundle, self.coordination_checklist
+        return self.curriculum_bundle, self.coordination_checklist, self.rag_sources
 
     def get_state(self) -> EventState:
         """Get the current event state."""

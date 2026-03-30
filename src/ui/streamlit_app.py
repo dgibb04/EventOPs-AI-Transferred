@@ -438,10 +438,10 @@ def render_generation_stage():
 
     with st.spinner("Generating curriculum bundle and coordination checklist..."):
         try:
-            curriculum_bundle, checklist = st.session_state.controller.step_generation()
+            curriculum_bundle, checklist, rag_sources = st.session_state.controller.step_generation()
             state = st.session_state.controller.get_state()
 
-            full_bundle = generate_full_bundle(state, curriculum_bundle)
+            full_bundle = generate_full_bundle(state, curriculum_bundle, rag_sources)
             full_checklist = generate_full_checklist(state, checklist)
 
             bundle_path = save_curriculum_bundle(state, full_bundle)

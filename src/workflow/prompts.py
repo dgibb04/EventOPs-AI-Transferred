@@ -141,6 +141,15 @@ Current Event State:
 Knowledge Base Context:
 {rag_context}
 
+IMPORTANT — CITATION REQUIREMENTS:
+You MUST include inline citations in EVERY file you generate using the format [Source: document_name].
+Each module page must cite at least one knowledge base document that informed its content (pacing rules, setup requirements, scheduling guidelines, venue constraints, etc.).
+The overview and setup guide must also include citations.
+Do NOT generate any file without at least one [Source: document_name] citation.
+
+Available sources from the knowledge base:
+{available_sources}
+
 Generate the following Markdown content:
 
 1. **Workshop Overview Page** (overview.md):
@@ -149,13 +158,16 @@ Generate the following Markdown content:
    - Target audience profile
    - Technical prerequisites summary
    - Schedule overview table
+   - Citations for any scheduling or venue guidance used
 
 2. **Module Pages** (one per content module):
    - Module title and time slot
    - Learning objectives
-   - Structured content outline with key topics
+   - Structured content outline with key topics and subtopics
+   - Recommended activities or exercises for hands-on sections
    - Code snippets or configuration commands where applicable
-   - Inline source citations from knowledge base [Source: document_name]
+   - A "References" section at the bottom listing the knowledge base sources that informed the module
+   - REQUIRED: At least one inline [Source: document_name] citation per module
 
 3. **Environment Setup Guide** (setup_guide.md):
    - All software prerequisites
@@ -163,9 +175,10 @@ Generate the following Markdown content:
    - Verification steps
    - Troubleshooting tips
    - Offline fallback options
+   - Citations for setup guidance used
 
 Return a JSON object where keys are filenames and values are the Markdown content for each file.
-Include source citations throughout using the format [Source: document_name]."""
+Every file MUST contain at least one citation using the format [Source: document_name]."""
 
 STATE_CORRECTION_PROMPT = """You are EventOps AI. The user wants to correct workshop details that were extracted during intake.
 
