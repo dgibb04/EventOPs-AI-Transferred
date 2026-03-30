@@ -189,4 +189,9 @@ class EventState(BaseModel):
             f"Conflicts: {len(self.conflict_flags)} detected",
             f"Stage: {self.workflow_stage}",
         ]
+        if self.interaction_history:
+            lines.append("\nConfirmed decisions from prior clarification:")
+            for entry in self.interaction_history:
+                lines.append(f"  [{entry.stage}] Q: {entry.question[:120]}")
+                lines.append(f"           A: {entry.response[:200]}")
         return "\n".join(lines)

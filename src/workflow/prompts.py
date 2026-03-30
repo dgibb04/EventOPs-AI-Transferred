@@ -62,6 +62,8 @@ Current Event State:
 Knowledge Base Context (Syllabus Templates & Scheduling Guidelines):
 {rag_context}
 
+The event state above includes a "Confirmed decisions from prior clarification" section if the user provided answers during clarification or made corrections. Honour those decisions — they represent confirmed constraints and preferences that must be reflected in the modules.
+
 Rules:
 1. Each content module should be 45-90 minutes maximum
 2. Include mandatory breaks (10-15 min) every 90 minutes
@@ -103,6 +105,8 @@ Venue Constraints:
 
 Knowledge Base Context (Setup Guides & Venue Specs):
 {rag_context}
+
+The event state above includes a "Confirmed decisions from prior clarification" section if applicable. Any constraints the user explicitly confirmed (e.g. "no internet access", "tools pre-installed", "isolated VLAN") should be treated as resolved — do not flag them as conflicts.
 
 Check for these types of conflicts:
 1. BANDWIDTH: Modules requiring large downloads vs. venue Wi-Fi capacity
@@ -162,6 +166,58 @@ Generate the following Markdown content:
 
 Return a JSON object where keys are filenames and values are the Markdown content for each file.
 Include source citations throughout using the format [Source: document_name]."""
+
+STATE_CORRECTION_PROMPT = """You are EventOps AI. The user wants to correct workshop details that were extracted during intake.
+
+Current Event State:
+{event_state}
+
+User's corrections:
+{corrections}
+
+Return a JSON object with ONLY the fields that should be updated. Possible fields:
+- workshop_title: string
+- workshop_topic: string
+- target_audience: string
+- audience_skill_level: string (beginner/intermediate/advanced/mixed)
+- total_duration_hours: number
+- event_date: string
+- expected_attendees: number
+- venue_type: string
+- venue_wifi_bandwidth_mbps: number
+- venue_capacity: number
+- venue_power_outlets_per_seat: number
+- venue_firewall_restrictions: list of strings
+- learning_outcomes: list of strings (replaces existing list if provided)
+- instructor_notes: string
+
+Only include fields that were actually addressed in the user's corrections.
+Respond ONLY with the JSON object, no other text."""
+
+MODULE_CORRECTION_PROMPT = """You are EventOps AI. The user wants to correct the generated workshop module schedule.
+
+Current Modules (JSON):
+{modules}
+
+User's corrections:
+{corrections}
+
+Apply the user's requested changes and return the FULL updated JSON array of all modules.
+Preserve all original fields on each module unless explicitly changed by the user.
+Each module must have:
+- id: string (e.g., "mod_01")
+- title: string
+- description: string
+- duration_minutes: integer
+- module_type: string (setup/content/break/lunch/wrap_up)
+- dependencies: list of module IDs
+- learning_objectives: list of strings
+- bandwidth_requirements: string
+- setup_requirements: list of strings
+- hands_on_ratio: float (0.0 to 1.0)
+- notes: string
+
+Respond ONLY with the JSON array, no other text."""
 
 CHECKLIST_GENERATION_PROMPT = """You are EventOps AI, an intelligent workshop planning assistant. You are generating the COORDINATION CHECKLIST.
 

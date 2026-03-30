@@ -32,6 +32,15 @@ def init_session_state():
         st.session_state.checklist = {}
     if "error" not in st.session_state:
         st.session_state.error = ""
+    if "dismissed_conflicts" not in st.session_state:
+        st.session_state.dismissed_conflicts = {}
+    elif isinstance(st.session_state.dismissed_conflicts, set):
+        st.session_state.dismissed_conflicts = {}  # migrate old index-based format
+    if "decomposition_done" not in st.session_state:
+        st.session_state.decomposition_done = False
+    # Migrate stale stage keys from older sessions
+    if st.session_state.stage == "decomposition_review":
+        st.session_state.stage = "decomposition"
 
 
 def render_sidebar():
@@ -43,19 +52,22 @@ def render_sidebar():
         st.subheader("Workflow Progress")
         stages = [
             ("input", "1. Input & Intake"),
-            ("clarification", "2. Clarification"),
-            ("decomposition", "3. Module Design"),
-            ("validation", "4. Validation"),
-            ("generation", "5. Generation"),
-            ("complete", "6. Complete"),
+            ("intake_review", "2. Review Intake"),
+            ("clarification", "3. Clarification"),
+            ("decomposition", "4. Module Design"),
+            ("validation", "5. Validation"),
+            ("generation", "6. Generation"),
+            ("complete", "7. Complete"),
         ]
 
-        for stage_key, stage_name in stages:
+        stages_dict = dict(stages)
+        current_index = next(
+            (i for i, (k, _) in enumerate(stages) if k == st.session_state.stage), 0
+        )
+        for i, (stage_key, stage_name) in enumerate(stages):
             if st.session_state.stage == stage_key:
                 st.markdown(f"**→ {stage_name}**")
-            elif stages.index((stage_key, stage_name)) < stages.index(
-                (st.session_state.stage, dict(stages)[st.session_state.stage])
-            ):
+            elif i < current_index:
                 st.markdown(f"~~{stage_name}~~  ✓")
             else:
                 st.markdown(f"  {stage_name}")
@@ -101,15 +113,72 @@ def render_input_stage():
         with st.spinner("Analyzing your input and extracting planning details..."):
             try:
                 st.session_state.controller.step_intake(user_input)
-                st.session_state.stage = "clarification"
+                st.session_state.stage = "intake_review"
                 st.rerun()
             except Exception as e:
                 st.error(f"Error during intake: {str(e)}")
 
 
+def render_intake_review_stage():
+    """Render Stage 2: Review and correct the extracted intake data."""
+    st.header("Step 2: Review Extracted Details")
+    st.markdown(
+        "Here's what was extracted from your description. "
+        "Correct anything that's wrong or missing before moving on — or skip if everything looks right."
+    )
+
+    state = st.session_state.controller.get_state()
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown(f"**Title:** {state.workshop_title or '(not detected)'}")
+        st.markdown(f"**Topic:** {state.workshop_topic or '(not detected)'}")
+        st.markdown(f"**Audience:** {state.target_audience or '(not detected)'}")
+        st.markdown(f"**Skill Level:** {state.audience_skill_level or '(not detected)'}")
+        st.markdown(f"**Duration:** {state.total_duration_hours} hours")
+    with col2:
+        st.markdown(f"**Attendees:** {state.expected_attendees or '(not detected)'}")
+        st.markdown(f"**Venue Type:** {state.venue.venue_type or '(not detected)'}")
+        st.markdown(f"**Event Date:** {state.event_date or '(not detected)'}")
+        if state.learning_outcomes:
+            st.markdown("**Learning Outcomes:**")
+            for outcome in state.learning_outcomes:
+                st.markdown(f"- {outcome}")
+
+    st.markdown("---")
+
+    with st.form("intake_review_form"):
+        corrections = st.text_area(
+            "Corrections (optional)",
+            height=120,
+            placeholder=(
+                "Example: The duration is actually 4 hours, not 8. "
+                "The audience is graduate students, not undergrads. "
+                "Venue is a corporate training room with 50 Mbps Wi-Fi."
+            ),
+        )
+        col1, col2 = st.columns(2)
+        with col1:
+            apply_btn = st.form_submit_button("Apply Corrections", type="primary")
+        with col2:
+            skip_btn = st.form_submit_button("Looks Good, Continue →")
+
+    if apply_btn and corrections.strip():
+        with st.spinner("Applying corrections..."):
+            try:
+                st.session_state.controller.step_apply_state_corrections(corrections)
+                st.rerun()
+            except Exception as e:
+                st.error(f"Error applying corrections: {str(e)}")
+
+    if skip_btn or (apply_btn and not corrections.strip()):
+        st.session_state.stage = "clarification"
+        st.rerun()
+
+
 def render_clarification_stage():
     """Render Stage 2: Clarification questions and responses."""
-    st.header("Step 2: Clarification Questions")
+    st.header("Step 3: Clarification Questions")
 
     state = st.session_state.controller.get_state()
     st.info(f"**Workshop:** {state.workshop_title}\n\n**Topic:** {state.workshop_topic}")
@@ -154,27 +223,28 @@ def render_clarification_stage():
 
 
 def render_decomposition_stage():
-    """Render Stage 3: Module decomposition and sequencing."""
-    st.header("Step 3: Module Decomposition")
-    st.markdown("Generating the workshop module structure...")
+    """Render Stage 4: Module decomposition with inline review and corrections."""
+    st.header("Step 4: Module Design")
 
-    with st.spinner("Breaking down your workshop into structured learning modules..."):
-        try:
-            st.session_state.controller.step_decomposition()
-        except Exception as e:
-            st.error(f"Error during decomposition: {str(e)}")
-            return
+    if not st.session_state.decomposition_done:
+        st.markdown("Generating the workshop module structure...")
+        with st.spinner("Breaking down your workshop into structured learning modules..."):
+            try:
+                st.session_state.controller.step_decomposition()
+                st.session_state.decomposition_done = True
+            except Exception as e:
+                st.error(f"Error during decomposition: {str(e)}")
+                return
 
     state = st.session_state.controller.get_state()
 
-    st.success(f"Generated {len(state.modules)} modules ({state.get_total_module_duration()} minutes total)")
+    st.success(f"{len(state.modules)} modules · {state.get_total_module_duration()} minutes total")
 
     for i, module in enumerate(state.modules, 1):
         icon = {
             "setup": "🔧", "content": "📚", "break": "☕",
             "lunch": "🍽️", "wrap_up": "🎯",
         }.get(module.module_type, "📄")
-
         with st.expander(f"{icon} Module {i}: {module.title} ({module.duration_minutes} min)"):
             st.markdown(f"**Type:** {module.module_type}")
             st.markdown(f"**Duration:** {module.duration_minutes} minutes")
@@ -189,42 +259,96 @@ def render_decomposition_stage():
             if module.bandwidth_requirements:
                 st.markdown(f"**Bandwidth:** {module.bandwidth_requirements}")
 
-    if st.button("Proceed to Validation →", type="primary"):
+    st.markdown("---")
+
+    with st.form("decomposition_corrections_form"):
+        corrections = st.text_area(
+            "Corrections (optional)",
+            height=120,
+            placeholder=(
+                "Example: Make the setup module only 20 minutes. "
+                "Split the hands-on lab into two separate modules. "
+                "Add a 15-minute retrospective before the wrap-up."
+            ),
+        )
+        col1, col2 = st.columns(2)
+        with col1:
+            apply_btn = st.form_submit_button("Apply Corrections", type="primary")
+        with col2:
+            proceed_btn = st.form_submit_button("Proceed to Validation →")
+
+    if apply_btn:
+        if corrections.strip():
+            with st.spinner("Applying corrections to module schedule..."):
+                try:
+                    st.session_state.controller.step_apply_module_corrections(corrections)
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Error applying corrections: {str(e)}")
+        else:
+            st.info("No corrections entered.")
+
+    if proceed_btn:
         st.session_state.stage = "validation"
         st.rerun()
 
 
+def _conflict_fingerprint(conflict: dict) -> tuple:
+    """Stable identifier for a conflict across re-validation runs."""
+    return (conflict.get("type", ""), conflict.get("description", ""))
+
+
+def _apply_stored_dismissals(validation_result: dict, dismissed: dict) -> dict:
+    """Re-apply previously dismissed conflicts to a fresh validation result."""
+    for conflict in validation_result.get("conflicts", []):
+        fp = _conflict_fingerprint(conflict)
+        if fp in dismissed:
+            conflict["dismissed"] = True
+            conflict["resolution_note"] = dismissed[fp]
+    return validation_result
+
+
 def render_validation_stage():
-    """Render Stage 4: Constraint validation."""
-    st.header("Step 4: Constraint Validation")
-    st.markdown("Checking your workshop plan against venue and technical constraints...")
+    """Render Stage 6: Constraint validation with per-conflict resolution controls."""
+    st.header("Step 6: Constraint Validation")
 
-    with st.spinner("Validating constraints and identifying potential conflicts..."):
-        try:
-            _, validation_result = st.session_state.controller.step_validation()
-            st.session_state.validation_result = validation_result
-        except Exception as e:
-            st.error(f"Error during validation: {str(e)}")
-            return
+    # Only run validation if we don't have a result yet for this visit
+    if not st.session_state.validation_result:
+        st.markdown("Checking your workshop plan against venue and technical constraints...")
+        with st.spinner("Validating constraints and identifying potential conflicts..."):
+            try:
+                _, validation_result = st.session_state.controller.step_validation()
+                _apply_stored_dismissals(validation_result, st.session_state.dismissed_conflicts)
+                st.session_state.validation_result = validation_result
+            except Exception as e:
+                st.error(f"Error during validation: {str(e)}")
+                return
 
-    is_valid = validation_result.get("is_valid", True)
+    validation_result = st.session_state.validation_result
     conflicts = validation_result.get("conflicts", [])
     recommendations = validation_result.get("recommendations", [])
 
-    if is_valid:
-        st.success("Plan validation passed! No critical conflicts detected.")
+    active_conflicts = [
+        (i, c) for i, c in enumerate(conflicts)
+        if not c.get("dismissed", False)
+    ]
+
+    if not active_conflicts:
+        st.success("No active conflicts — plan is ready to proceed.")
     else:
-        st.warning("Conflicts detected — review the items below before proceeding.")
+        st.warning(f"{len(active_conflicts)} conflict(s) detected — review below before proceeding.")
 
     if conflicts:
         st.subheader("Detected Conflicts")
-        for conflict in conflicts:
+        for i, conflict in enumerate(conflicts):
+            is_dismissed = conflict.get("dismissed", False)
             severity = conflict.get("severity", "medium")
-            color = {
-                "critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🟢"
-            }.get(severity, "⚪")
+            color = {"critical": "🔴", "high": "🟠", "medium": "🟡", "low": "🟢"}.get(severity, "⚪")
+            label = f"{color} [{severity.upper()}] {conflict.get('type', 'UNKNOWN')}: {conflict.get('description', '')[:80]}"
+            if is_dismissed:
+                label = f"~~{label}~~ ✓ Dismissed"
 
-            with st.expander(f"{color} [{severity.upper()}] {conflict.get('type', 'UNKNOWN')}: {conflict.get('description', '')[:80]}"):
+            with st.expander(label, expanded=not is_dismissed):
                 st.markdown(f"**Type:** {conflict.get('type')}")
                 st.markdown(f"**Severity:** {severity}")
                 st.markdown(f"**Description:** {conflict.get('description')}")
@@ -232,19 +356,85 @@ def render_validation_stage():
                     st.markdown(f"**Affected Modules:** {', '.join(conflict['affected_modules'])}")
                 st.markdown(f"**Suggested Resolution:** {conflict.get('suggested_resolution', 'No suggestion')}")
 
+                if is_dismissed:
+                    note = conflict.get("resolution_note", "")
+                    if note:
+                        st.info(f"Resolution note: {note}")
+                else:
+                    with st.form(f"dismiss_form_{i}"):
+                        resolution_note = st.text_input(
+                            "Resolution note (optional)",
+                            placeholder="e.g. Will pre-download Docker images before event",
+                            key=f"note_{i}",
+                        )
+                        if st.form_submit_button("Dismiss Conflict ✓"):
+                            fp = _conflict_fingerprint(conflict)
+                            st.session_state.dismissed_conflicts[fp] = resolution_note
+                            st.session_state.controller.step_dismiss_conflict(i, resolution_note)
+                            conflict["dismissed"] = True
+                            conflict["resolution_note"] = resolution_note
+                            st.rerun()
+
     if recommendations:
         st.subheader("Recommendations")
         for rec in recommendations:
             st.markdown(f"- {rec}")
 
-    if st.button("Generate Deliverables →", type="primary"):
+    st.markdown("---")
+    st.subheader("Make Adjustments")
+    st.markdown(
+        "Describe any changes to address remaining conflicts — "
+        "e.g. adjust venue details, swap a module, change timing. "
+        "After submitting you can re-run validation."
+    )
+
+    with st.form("validation_corrections_form"):
+        corrections = st.text_area(
+            "Corrections (optional)",
+            height=110,
+            placeholder=(
+                "Example: The venue actually has 100 Mbps Wi-Fi, not shared. "
+                "Remove the Docker module and replace it with a pre-built VM exercise."
+            ),
+        )
+        col1, col2, col3 = st.columns(3)
+        with col1:
+            apply_and_revalidate = st.form_submit_button("Apply & Re-validate", type="primary")
+        with col2:
+            apply_only = st.form_submit_button("Apply Corrections Only")
+        with col3:
+            proceed_btn = st.form_submit_button("Proceed to Generation →")
+
+    if apply_and_revalidate:
+        if corrections.strip():
+            with st.spinner("Applying corrections..."):
+                try:
+                    st.session_state.controller.step_apply_state_corrections(corrections)
+                except Exception as e:
+                    st.error(f"Error applying corrections: {str(e)}")
+                    st.stop()
+        st.session_state.validation_result = {}
+        st.rerun()
+
+    if apply_only:
+        if corrections.strip():
+            with st.spinner("Applying corrections..."):
+                try:
+                    st.session_state.controller.step_apply_state_corrections(corrections)
+                    st.success("Corrections applied. Click 'Apply & Re-validate' to re-check conflicts, or proceed when ready.")
+                except Exception as e:
+                    st.error(f"Error applying corrections: {str(e)}")
+        else:
+            st.info("No corrections entered.")
+
+    if proceed_btn:
         st.session_state.stage = "generation"
         st.rerun()
 
 
 def render_generation_stage():
     """Render Stage 5: Artifact generation."""
-    st.header("Step 5: Generating Deliverables")
+    st.header("Step 7: Generating Deliverables")
 
     with st.spinner("Generating curriculum bundle and coordination checklist..."):
         try:
@@ -375,6 +565,7 @@ def main():
 
     stage_renderers = {
         "input": render_input_stage,
+        "intake_review": render_intake_review_stage,
         "clarification": render_clarification_stage,
         "decomposition": render_decomposition_stage,
         "validation": render_validation_stage,

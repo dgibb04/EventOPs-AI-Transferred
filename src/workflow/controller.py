@@ -21,6 +21,8 @@ from src.workflow.prompts import (
     CONSTRAINT_VALIDATION_PROMPT,
     ARTIFACT_GENERATION_PROMPT,
     CHECKLIST_GENERATION_PROMPT,
+    STATE_CORRECTION_PROMPT,
+    MODULE_CORRECTION_PROMPT,
 )
 
 
@@ -273,6 +275,95 @@ def run_constraint_validation(event_state: EventState) -> tuple[EventState, dict
     return event_state, validation_result
 
 
+# ─── Correction Helpers (available after any stage) ─────────────────────────
+
+def apply_state_corrections(event_state: EventState, user_corrections: str) -> EventState:
+    """Apply free-text user corrections to the top-level event state fields."""
+    prompt = STATE_CORRECTION_PROMPT.format(
+        event_state=event_state.get_summary(),
+        corrections=user_corrections,
+    )
+    response = _invoke_llm(
+        "You extract structured data from correction requests. Return ONLY valid JSON.",
+        prompt,
+    )
+    updates = _parse_json_response(response)
+
+    if "workshop_title" in updates:
+        event_state.workshop_title = updates["workshop_title"]
+    if "workshop_topic" in updates:
+        event_state.workshop_topic = updates["workshop_topic"]
+    if "target_audience" in updates:
+        event_state.target_audience = updates["target_audience"]
+    if "audience_skill_level" in updates:
+        event_state.audience_skill_level = updates["audience_skill_level"]
+    if "total_duration_hours" in updates:
+        event_state.total_duration_hours = updates["total_duration_hours"]
+    if "event_date" in updates:
+        event_state.event_date = updates["event_date"]
+    if "expected_attendees" in updates:
+        event_state.expected_attendees = updates["expected_attendees"]
+    if "venue_type" in updates:
+        event_state.venue.venue_type = updates["venue_type"]
+    if "venue_wifi_bandwidth_mbps" in updates:
+        event_state.venue.wifi_bandwidth_mbps = updates["venue_wifi_bandwidth_mbps"]
+    if "venue_capacity" in updates:
+        event_state.venue.capacity = updates["venue_capacity"]
+    if "venue_power_outlets_per_seat" in updates:
+        event_state.venue.power_outlets_per_seat = updates["venue_power_outlets_per_seat"]
+    if "venue_firewall_restrictions" in updates:
+        event_state.venue.firewall_restrictions = updates["venue_firewall_restrictions"]
+    if "learning_outcomes" in updates:
+        event_state.learning_outcomes = updates["learning_outcomes"]
+    if "instructor_notes" in updates:
+        event_state.instructor_notes = updates["instructor_notes"]
+
+    event_state.add_interaction(
+        "User applied corrections to extracted workshop details",
+        user_corrections,
+        "intake_review",
+    )
+    return event_state
+
+
+def apply_module_corrections(event_state: EventState, user_corrections: str) -> EventState:
+    """Apply free-text user corrections to the module list."""
+    modules_json = json.dumps([m.model_dump() for m in event_state.modules], indent=2)
+    prompt = MODULE_CORRECTION_PROMPT.format(
+        modules=modules_json,
+        corrections=user_corrections,
+    )
+    response = _invoke_llm(
+        "You update workshop module structures based on correction instructions. Return ONLY valid JSON.",
+        prompt,
+    )
+    modules_data = _parse_json_response(response)
+
+    event_state.modules = []
+    for mod in modules_data:
+        module = LearningModule(
+            id=mod["id"],
+            title=mod["title"],
+            description=mod.get("description", ""),
+            duration_minutes=mod["duration_minutes"],
+            module_type=mod.get("module_type", "content"),
+            dependencies=mod.get("dependencies", []),
+            learning_objectives=mod.get("learning_objectives", []),
+            bandwidth_requirements=mod.get("bandwidth_requirements", ""),
+            setup_requirements=mod.get("setup_requirements", []),
+            hands_on_ratio=mod.get("hands_on_ratio", 0.5),
+            notes=mod.get("notes", ""),
+        )
+        event_state.add_module(module)
+
+    event_state.add_interaction(
+        "User applied corrections to module schedule",
+        user_corrections,
+        "decomposition_review",
+    )
+    return event_state
+
+
 # ─── Stage 5: Artifact Generation ────────────────────────────────────────────
 
 def run_artifact_generation(event_state: EventState) -> dict:
@@ -341,6 +432,29 @@ class WorkflowController:
         self.event_state = process_clarification_response(
             self.event_state, self.clarification_questions, user_response
         )
+        return self.event_state
+
+    def step_apply_state_corrections(self, user_corrections: str) -> EventState:
+        """Apply free-text corrections to the top-level event state fields."""
+        self.event_state = apply_state_corrections(self.event_state, user_corrections)
+        return self.event_state
+
+    def step_apply_module_corrections(self, user_corrections: str) -> EventState:
+        """Apply free-text corrections to the module schedule."""
+        self.event_state = apply_module_corrections(self.event_state, user_corrections)
+        return self.event_state
+
+    def step_dismiss_conflict(self, conflict_index: int, note: str = "") -> EventState:
+        """Dismiss a conflict flag with an optional resolution note."""
+        if 0 <= conflict_index < len(self.event_state.conflict_flags):
+            self.event_state.conflict_flags[conflict_index]["dismissed"] = True
+            self.event_state.conflict_flags[conflict_index]["resolution_note"] = note
+            # Resolve any matching outstanding item
+            conflict_desc = self.event_state.conflict_flags[conflict_index].get("description", "")
+            for item in self.event_state.outstanding_items:
+                if conflict_desc and conflict_desc[:40] in item.description:
+                    self.event_state.resolve_outstanding_item(item.id)
+        self.event_state._update_timestamp()
         return self.event_state
 
     def step_decomposition(self) -> EventState:
