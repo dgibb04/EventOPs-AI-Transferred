@@ -9,8 +9,10 @@ from src.config import (
     CHROMA_PERSIST_DIR,
     CHROMA_COLLECTION_NAME,
     RETRIEVER_K,
+    RERANK_FETCH_MULTIPLIER,
 )
 from src.rag.document_loader import load_knowledge_base, split_documents
+from src.rag.reranker import rerank_results
 
 
 def get_embedding_function():
@@ -63,17 +65,22 @@ def get_retriever():
 
 
 def query_knowledge_base(query: str, k: int = RETRIEVER_K) -> list:
-    """Query the knowledge base and return relevant document chunks with sources."""
-    vector_store = load_vector_store()
-    results = vector_store.similarity_search_with_score(query, k=k)
+    """Query the knowledge base and return relevant document chunks with sources.
 
-    formatted_results = []
+    Fetches RERANK_FETCH_MULTIPLIER * k candidates via embedding similarity,
+    then reranks them with a cross-encoder and returns the top k.
+    """
+    vector_store = load_vector_store()
+    fetch_k = k * RERANK_FETCH_MULTIPLIER
+    results = vector_store.similarity_search_with_score(query, k=fetch_k)
+
+    candidates = []
     for doc, score in results:
-        formatted_results.append({
+        candidates.append({
             "content": doc.page_content,
             "source": doc.metadata.get("filename", "Unknown"),
             "doc_id": doc.metadata.get("doc_id", "Unknown"),
             "relevance_score": round(1 - score, 4),
         })
 
-    return formatted_results
+    return rerank_results(query, candidates, top_k=k)

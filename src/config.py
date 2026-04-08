@@ -18,3 +18,7 @@ CHROMA_COLLECTION_NAME = "eventops_knowledge_base"
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
 RETRIEVER_K = 4
+
+# Reranking: fetch RERANK_FETCH_MULTIPLIER * k candidates, rerank, return top k
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+RERANK_FETCH_MULTIPLIER = 3

@@ -1,6 +1,8 @@
 """RAG retriever module that provides context-enriched queries for the workflow."""
 
 from src.rag.vector_store import query_knowledge_base, load_vector_store
+from src.rag.reranker import rerank_results
+from src.config import RERANK_FETCH_MULTIPLIER
 
 
 def retrieve_relevant_context(query: str, k: int = 4) -> dict:
@@ -98,16 +100,18 @@ def retrieve_user_templates(pathway_id: str) -> dict:
 
 def retrieve_user_content(pathway_id: str, query: str, k: int = 3) -> dict:
     """
-    Retrieve relevant chunks from user-uploaded content/reference documents by similarity.
+    Retrieve relevant chunks from user-uploaded content/reference documents by similarity,
+    then rerank with a cross-encoder for improved relevance ordering.
     Content docs provide domain knowledge, not structural formatting.
     """
     if not pathway_id:
         return {"context": "", "sources": []}
 
     vector_store = load_vector_store()
+    fetch_k = k * RERANK_FETCH_MULTIPLIER
     results = vector_store.similarity_search_with_score(
         query,
-        k=k,
+        k=fetch_k,
         filter={"$and": [
             {"pathway_id": {"$eq": pathway_id}},
             {"doc_role": {"$eq": "content"}},
@@ -118,11 +122,21 @@ def retrieve_user_content(pathway_id: str, query: str, k: int = 3) -> dict:
     if not results:
         return {"context": "", "sources": []}
 
+    candidates = [
+        {
+            "content": doc.page_content,
+            "source": doc.metadata.get("source", "Unknown"),
+        }
+        for doc, _ in results
+    ]
+
+    reranked = rerank_results(query, candidates, top_k=k)
+
     context_parts = []
     sources = []
-    for doc, _ in results:
-        source = doc.metadata.get("source", "Unknown")
-        context_parts.append(f"[Reference: {source}]\n{doc.page_content}")
+    for result in reranked:
+        source = result["source"]
+        context_parts.append(f"[Reference: {source}]\n{result['content']}")
         if source not in sources:
             sources.append(source)
 
