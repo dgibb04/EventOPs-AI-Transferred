@@ -98,6 +98,51 @@ def retrieve_user_templates(pathway_id: str) -> dict:
     }
 
 
+def retrieve_user_planning_details(pathway_id: str) -> dict:
+    """
+    Retrieve ALL user-uploaded chunks for a pathway regardless of role,
+    specifically for the intake stage. Uses broad planning-related queries
+    to surface audience, timing, venue, outcomes, and tooling details.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    planning_queries = [
+        "audience attendees participants skill level background",
+        "date time duration schedule timing hours",
+        "venue room location capacity wifi bandwidth power",
+        "learning objectives outcomes goals",
+        "tools software requirements setup",
+    ]
+
+    vector_store = load_vector_store()
+    seen_content = set()
+    context_parts = []
+    sources = []
+
+    for query in planning_queries:
+        results = vector_store.similarity_search_with_score(
+            query,
+            k=3,
+            filter={"$and": [
+                {"pathway_id": {"$eq": pathway_id}},
+                {"user_uploaded": {"$eq": True}},
+            ]},
+        )
+        for doc, _ in results:
+            if doc.page_content not in seen_content:
+                seen_content.add(doc.page_content)
+                source = doc.metadata.get("source", "Unknown")
+                context_parts.append(f"[Uploaded Document: {source}]\n{doc.page_content}")
+                if source not in sources:
+                    sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }
+
+
 def retrieve_user_content(pathway_id: str, query: str, k: int = 3) -> dict:
     """
     Retrieve relevant chunks from user-uploaded content/reference documents by similarity,

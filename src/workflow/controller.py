@@ -15,6 +15,7 @@ from src.rag.retriever import (
     retrieve_accessibility_standards,
     retrieve_user_templates,
     retrieve_user_content,
+    retrieve_user_planning_details,
 )
 from src.workflow.prompts import (
     INTAKE_SYSTEM_PROMPT,
@@ -69,12 +70,28 @@ def _parse_json_response(response: str) -> dict | list:
 
 # ─── Stage 1: Semantic Parsing and Intake ─────────────────────────────────────
 
-def run_intake(user_input: str, event_state: EventState) -> tuple[EventState, list[str]]:
+def run_intake(user_input: str, event_state: EventState, pathway_id: str | None = None) -> tuple[EventState, list[str]]:
     """Stage 1: Parse unstructured user input into structured event planning data.
+
+    Also queries any user-uploaded documents for the pathway so that planning
+    details embedded in uploaded files are extracted even if the free-text
+    description is sparse.
 
     Returns the updated event state and a list of identified information gaps.
     """
-    response = _invoke_llm(INTAKE_SYSTEM_PROMPT, user_input)
+    user_doc_context = retrieve_user_planning_details(pathway_id)
+
+    if user_doc_context["context"]:
+        augmented_input = (
+            f"{user_input.strip()}\n\n"
+            f"---\nThe following planning details were extracted from uploaded documents "
+            f"and should be treated as authoritative:\n\n"
+            f"{user_doc_context['context']}"
+        )
+    else:
+        augmented_input = user_input
+
+    response = _invoke_llm(INTAKE_SYSTEM_PROMPT, augmented_input)
     parsed = _parse_json_response(response)
 
     event_state.workshop_title = parsed.get("workshop_title", "")
@@ -210,19 +227,14 @@ def run_module_decomposition(event_state: EventState, pathway_id: str | None = N
         total_duration=event_state.total_duration_hours,
         skill_level=event_state.audience_skill_level,
         user_template_context=user_templates["context"] or "No format templates provided.",
-    )
-
-    user_content_section = (
-        f"\n\nAdditional case-specific reference material:\n{user_content['context']}"
-        if user_content["context"] else ""
+        user_content_context=user_content["context"] or "No reference content provided.",
     )
 
     response = _invoke_llm(
         prompt,
         f"Decompose this workshop into modules: {event_state.workshop_topic}\n\n"
         f"Instructor notes: {event_state.instructor_notes}\n"
-        f"Learning outcomes: {', '.join(event_state.learning_outcomes)}"
-        f"{user_content_section}",
+        f"Learning outcomes: {', '.join(event_state.learning_outcomes)}",
     )
 
     modules_data = _parse_json_response(response)
@@ -250,7 +262,7 @@ def run_module_decomposition(event_state: EventState, pathway_id: str | None = N
 
 # ─── Stage 4: Constraint Validation and Conflict Resolution ──────────────────
 
-def run_constraint_validation(event_state: EventState) -> tuple[EventState, dict]:
+def run_constraint_validation(event_state: EventState, pathway_id: str | None = None) -> tuple[EventState, dict]:
     """Stage 4: Validate the proposed schedule against venue and technical constraints."""
     venue_context = retrieve_venue_constraints(event_state.venue.venue_type)
     setup_context = retrieve_setup_guides(event_state.workshop_topic)
@@ -262,6 +274,11 @@ def run_constraint_validation(event_state: EventState) -> tuple[EventState, dict
         accessibility_context["context"],
     ])
 
+    user_content = retrieve_user_content(
+        pathway_id,
+        f"venue capacity wifi bandwidth power firewall technical requirements {event_state.workshop_topic}",
+    )
+
     modules_json = json.dumps([m.model_dump() for m in event_state.modules], indent=2)
     venue_json = json.dumps(event_state.venue.model_dump(), indent=2)
 
@@ -270,6 +287,7 @@ def run_constraint_validation(event_state: EventState) -> tuple[EventState, dict
         modules=modules_json,
         venue_constraints=venue_json,
         rag_context=combined_context,
+        user_content_context=user_content["context"] or "No user-uploaded content available.",
     )
 
     response = _invoke_llm(prompt, "Validate the proposed workshop plan against all constraints.")
@@ -413,17 +431,12 @@ def run_artifact_generation(event_state: EventState, pathway_id: str | None = No
         rag_context=combined_context,
         available_sources="\n".join(f"- {s}" for s in all_sources),
         user_template_context=user_templates["context"] or "No format templates provided.",
-    )
-
-    user_content_section = (
-        f"\n\nAdditional case-specific reference material:\n{user_content['context']}"
-        if user_content["context"] else ""
+        user_content_context=user_content["context"] or "No reference content provided.",
     )
 
     response = _invoke_llm(
         prompt,
-        f"Generate the complete Markdown curriculum bundle for this workshop."
-        f"{user_content_section}",
+        "Generate the complete Markdown curriculum bundle for this workshop.",
     )
 
     curriculum_bundle = _parse_json_response(response)
@@ -432,9 +445,13 @@ def run_artifact_generation(event_state: EventState, pathway_id: str | None = No
 
 def run_checklist_generation(event_state: EventState) -> dict:
     """Generate the coordination checklist (JSON export)."""
+    active_conflicts = [
+        c for c in event_state.conflict_flags
+        if not c.get("dismissed", False)
+    ]
     prompt = CHECKLIST_GENERATION_PROMPT.format(
         event_state=event_state.to_json(),
-        conflicts=json.dumps(event_state.conflict_flags, indent=2),
+        conflicts=json.dumps(active_conflicts, indent=2),
     )
 
     response = _invoke_llm(
@@ -463,7 +480,7 @@ class WorkflowController:
 
     def step_intake(self, user_input: str) -> tuple[EventState, list[str]]:
         """Run Stage 1: Intake."""
-        self.event_state, self.gaps = run_intake(user_input, self.event_state)
+        self.event_state, self.gaps = run_intake(user_input, self.event_state, self.pathway_id)
         return self.event_state, self.gaps
 
     def step_clarification_questions(self) -> str:
@@ -511,7 +528,7 @@ class WorkflowController:
     def step_validation(self) -> tuple[EventState, dict]:
         """Run Stage 4: Constraint Validation."""
         self.event_state, self.validation_result = run_constraint_validation(
-            self.event_state
+            self.event_state, self.pathway_id
         )
         return self.event_state, self.validation_result
 

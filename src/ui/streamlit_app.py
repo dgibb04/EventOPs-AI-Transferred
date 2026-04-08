@@ -452,18 +452,26 @@ def render_validation_stage():
     st.markdown("---")
     st.subheader("Make Adjustments")
     st.markdown(
-        "Describe any changes to address remaining conflicts — "
-        "e.g. adjust venue details, swap a module, change timing. "
+        "Describe any changes to address remaining conflicts. "
+        "Use the first box for event/venue details and the second for module schedule changes. "
         "After submitting you can re-run validation."
     )
 
     with st.form("validation_corrections_form"):
-        corrections = st.text_area(
-            "Corrections (optional)",
-            height=110,
+        state_corrections = st.text_area(
+            "Event / Venue corrections (optional)",
+            height=90,
             placeholder=(
                 "Example: The venue actually has 100 Mbps Wi-Fi, not shared. "
-                "Remove the Docker module and replace it with a pre-built VM exercise."
+                "Expected attendees is 20, not 40."
+            ),
+        )
+        module_corrections = st.text_area(
+            "Module schedule corrections (optional)",
+            height=90,
+            placeholder=(
+                "Example: Split the hands-on lab into two 45-minute modules. "
+                "Add a 15-minute break after mod_03. Remove the Docker module."
             ),
         )
         col1, col2, col3 = st.columns(3)
@@ -475,21 +483,26 @@ def render_validation_stage():
             proceed_btn = st.form_submit_button("Proceed to Generation →")
 
     if apply_and_revalidate:
-        if corrections.strip():
-            with st.spinner("Applying corrections..."):
-                try:
-                    st.session_state.controller.step_apply_state_corrections(corrections)
-                except Exception as e:
-                    st.error(f"Error applying corrections: {str(e)}")
-                    st.stop()
+        with st.spinner("Applying corrections..."):
+            try:
+                if state_corrections.strip():
+                    st.session_state.controller.step_apply_state_corrections(state_corrections)
+                if module_corrections.strip():
+                    st.session_state.controller.step_apply_module_corrections(module_corrections)
+            except Exception as e:
+                st.error(f"Error applying corrections: {str(e)}")
+                st.stop()
         st.session_state.validation_result = {}
         st.rerun()
 
     if apply_only:
-        if corrections.strip():
+        if state_corrections.strip() or module_corrections.strip():
             with st.spinner("Applying corrections..."):
                 try:
-                    st.session_state.controller.step_apply_state_corrections(corrections)
+                    if state_corrections.strip():
+                        st.session_state.controller.step_apply_state_corrections(state_corrections)
+                    if module_corrections.strip():
+                        st.session_state.controller.step_apply_module_corrections(module_corrections)
                     st.success("Corrections applied. Click 'Apply & Re-validate' to re-check conflicts, or proceed when ready.")
                 except Exception as e:
                     st.error(f"Error applying corrections: {str(e)}")
@@ -571,12 +584,13 @@ def render_complete_stage():
             for action in entry.get("action_items", []):
                 st.markdown(f"  - {action}")
 
-    if checklist.get("conflict_flags"):
+    if checklist.get("conflict_resolutions"):
         st.subheader("⚠️ Unresolved Conflict Flags")
-        for flag in checklist["conflict_flags"]:
-            st.warning(f"**[{flag['severity'].upper()}] {flag['type']}:** {flag['description']}")
-            if flag.get("suggested_resolution"):
-                st.info(f"Suggested: {flag['suggested_resolution']}")
+        for flag in checklist["conflict_resolutions"]:
+            priority = flag.get("priority", flag.get("severity", "medium"))
+            st.warning(f"**[{priority.upper()}] {flag.get('task', flag.get('description', ''))}**")
+            if flag.get("notes") or flag.get("suggested_resolution"):
+                st.info(flag.get("notes") or flag.get("suggested_resolution"))
 
     # Event State Export
     st.subheader("💾 Event State Object")
