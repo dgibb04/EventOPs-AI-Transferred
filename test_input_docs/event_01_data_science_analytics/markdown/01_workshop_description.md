@@ -1,0 +1,3 @@
+# Workshop Description — Paste into Step 1
+
+I'm planning a one-day Data Science and Analytics workshop for 20 business analysts at a financial services company. We have a corporate training room booked for 7 hours. Participants use Excel daily and have basic SQL knowledge but have never used Python or any data science tooling. I want to cover an introduction to Python for data analysis, working with pandas and real datasets, data visualisation with matplotlib and seaborn, and a short intro to building a simple predictive model with scikit-learn. The room has reliable Wi-Fi and all participants will bring their own laptops. We want deliverables that participants can take home and reference afterwards.
