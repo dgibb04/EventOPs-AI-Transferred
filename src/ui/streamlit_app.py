@@ -4,6 +4,9 @@ import streamlit as st
 import json
 import os
 import sys
+import uuid
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -11,13 +14,16 @@ from src.workflow.controller import WorkflowController
 from src.output.curriculum_generator import save_curriculum_bundle, generate_full_bundle
 from src.output.checklist_generator import save_checklist, generate_full_checklist
 from src.rag.vector_store import build_vector_store, load_vector_store
+from src.rag.user_document_processor import ingest_user_document, list_user_documents, delete_pathway_documents
 from src.config import CHROMA_PERSIST_DIR
 
 
 def init_session_state():
     """Initialize Streamlit session state variables."""
+    if "pathway_id" not in st.session_state:
+        st.session_state.pathway_id = str(uuid.uuid4())
     if "controller" not in st.session_state:
-        st.session_state.controller = WorkflowController()
+        st.session_state.controller = WorkflowController(pathway_id=st.session_state.pathway_id)
     if "stage" not in st.session_state:
         st.session_state.stage = "input"
     if "gaps" not in st.session_state:
@@ -81,6 +87,8 @@ def render_sidebar():
 
         st.markdown("---")
         if st.button("🔄 Reset Planning Session"):
+            if "pathway_id" in st.session_state:
+                delete_pathway_documents(st.session_state.pathway_id)
             for key in list(st.session_state.keys()):
                 del st.session_state[key]
             st.rerun()
@@ -93,6 +101,64 @@ def render_input_stage():
         "Provide your workshop details below — topic, audience, duration, venue, "
         "and any instructor notes or raw planning materials."
     )
+
+    # --- Reference document upload ---
+    st.subheader("Reference Documents (optional)")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**Format Templates**")
+        st.caption("Documents that define output structure — e.g. your curriculum template, module format, house style. The LLM will follow these for layout and naming.")
+        template_files = st.file_uploader(
+            "Upload format templates",
+            type=["pdf", "docx", "doc", "pptx", "txt"],
+            accept_multiple_files=True,
+            key="template_uploader",
+            label_visibility="collapsed",
+        )
+
+    with col2:
+        st.markdown("**Reference Content**")
+        st.caption("Domain material the LLM should draw on — e.g. existing course notes, reading lists, technical docs. Treated as additional context about this specific case.")
+        content_files = st.file_uploader(
+            "Upload reference content",
+            type=["pdf", "docx", "doc", "pptx", "txt"],
+            accept_multiple_files=True,
+            key="content_uploader",
+            label_visibility="collapsed",
+        )
+
+    already_indexed = set(list_user_documents(st.session_state.pathway_id))
+
+    def _process_uploads(files, doc_role):
+        for f in files:
+            if f.name in already_indexed:
+                st.info(f"{f.name} already indexed.")
+                continue
+            with st.spinner(f"Processing {f.name}..."):
+                try:
+                    suffix = Path(f.name).suffix
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                        tmp.write(f.read())
+                        tmp_path = tmp.name
+                    result = ingest_user_document(tmp_path, st.session_state.pathway_id, doc_role=doc_role)
+                    os.unlink(tmp_path)
+                    already_indexed.add(result["file"])
+                    st.success(f"{result['file']} — {result['chunks_added']} chunks indexed as {doc_role}.")
+                except Exception as e:
+                    st.error(f"Failed to process {f.name}: {e}")
+
+    if template_files:
+        _process_uploads(template_files, "template")
+    if content_files:
+        _process_uploads(content_files, "content")
+
+    existing_docs = list_user_documents(st.session_state.pathway_id)
+    if existing_docs:
+        st.markdown("**Indexed for this session:** " + ", ".join(f"`{d}`" for d in existing_docs))
+
+    st.markdown("---")
 
     with st.form("intake_form"):
         user_input = st.text_area(

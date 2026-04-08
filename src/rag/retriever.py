@@ -1,6 +1,6 @@
 """RAG retriever module that provides context-enriched queries for the workflow."""
 
-from src.rag.vector_store import query_knowledge_base
+from src.rag.vector_store import query_knowledge_base, load_vector_store
 
 
 def retrieve_relevant_context(query: str, k: int = 4) -> dict:
@@ -60,3 +60,73 @@ def retrieve_accessibility_standards() -> dict:
     """Retrieve accessibility standards and requirements."""
     query = "accessibility standards requirements inclusive workshop design"
     return retrieve_relevant_context(query, k=3)
+
+
+def retrieve_user_templates(pathway_id: str) -> dict:
+    """
+    Retrieve ALL chunks from user-uploaded template documents for a pathway.
+    Templates define output structure/format so are fetched in full, not by similarity.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    vector_store = load_vector_store()
+    results = vector_store.get(
+        where={"$and": [
+            {"pathway_id": {"$eq": pathway_id}},
+            {"doc_role": {"$eq": "template"}},
+            {"user_uploaded": {"$eq": True}},
+        ]}
+    )
+
+    if not results["documents"]:
+        return {"context": "", "sources": []}
+
+    context_parts = []
+    sources = []
+    for doc, meta in zip(results["documents"], results["metadatas"]):
+        source = meta.get("source", "Unknown")
+        context_parts.append(f"[Template: {source}]\n{doc}")
+        if source not in sources:
+            sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }
+
+
+def retrieve_user_content(pathway_id: str, query: str, k: int = 3) -> dict:
+    """
+    Retrieve relevant chunks from user-uploaded content/reference documents by similarity.
+    Content docs provide domain knowledge, not structural formatting.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    vector_store = load_vector_store()
+    results = vector_store.similarity_search_with_score(
+        query,
+        k=k,
+        filter={"$and": [
+            {"pathway_id": {"$eq": pathway_id}},
+            {"doc_role": {"$eq": "content"}},
+            {"user_uploaded": {"$eq": True}},
+        ]},
+    )
+
+    if not results:
+        return {"context": "", "sources": []}
+
+    context_parts = []
+    sources = []
+    for doc, _ in results:
+        source = doc.metadata.get("source", "Unknown")
+        context_parts.append(f"[Reference: {source}]\n{doc.page_content}")
+        if source not in sources:
+            sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }

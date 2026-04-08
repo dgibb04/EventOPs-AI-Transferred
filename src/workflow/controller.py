@@ -13,6 +13,8 @@ from src.rag.retriever import (
     retrieve_venue_constraints,
     retrieve_scheduling_guidelines,
     retrieve_accessibility_standards,
+    retrieve_user_templates,
+    retrieve_user_content,
 )
 from src.workflow.prompts import (
     INTAKE_SYSTEM_PROMPT,
@@ -184,7 +186,7 @@ Only include fields that were actually addressed in the user's response."""
 
 # ─── Stage 3: Module Decomposition and Sequencing ────────────────────────────
 
-def run_module_decomposition(event_state: EventState) -> EventState:
+def run_module_decomposition(event_state: EventState, pathway_id: str | None = None) -> EventState:
     """Stage 3: Break down the workshop topic into discrete, sequential learning modules."""
     syllabus_context = retrieve_syllabus_templates(event_state.workshop_topic)
     scheduling_context = retrieve_scheduling_guidelines(
@@ -196,18 +198,31 @@ def run_module_decomposition(event_state: EventState) -> EventState:
         syllabus_context["context"] + "\n\n---\n\n" + scheduling_context["context"]
     )
 
+    user_templates = retrieve_user_templates(pathway_id)
+    user_content = retrieve_user_content(
+        pathway_id,
+        f"{event_state.workshop_topic} curriculum modules topics",
+    )
+
     prompt = MODULE_DECOMPOSITION_PROMPT.format(
         event_state=event_state.get_summary(),
         rag_context=combined_context,
         total_duration=event_state.total_duration_hours,
         skill_level=event_state.audience_skill_level,
+        user_template_context=user_templates["context"] or "No format templates provided.",
+    )
+
+    user_content_section = (
+        f"\n\nAdditional case-specific reference material:\n{user_content['context']}"
+        if user_content["context"] else ""
     )
 
     response = _invoke_llm(
         prompt,
         f"Decompose this workshop into modules: {event_state.workshop_topic}\n\n"
         f"Instructor notes: {event_state.instructor_notes}\n"
-        f"Learning outcomes: {', '.join(event_state.learning_outcomes)}",
+        f"Learning outcomes: {', '.join(event_state.learning_outcomes)}"
+        f"{user_content_section}",
     )
 
     modules_data = _parse_json_response(response)
@@ -366,7 +381,7 @@ def apply_module_corrections(event_state: EventState, user_corrections: str) -> 
 
 # ─── Stage 5: Artifact Generation ────────────────────────────────────────────
 
-def run_artifact_generation(event_state: EventState) -> tuple[dict, list[str]]:
+def run_artifact_generation(event_state: EventState, pathway_id: str | None = None) -> tuple[dict, list[str]]:
     """Stage 5: Generate the deployment-ready curriculum bundle (Markdown files).
 
     Returns the curriculum bundle dict and the list of RAG source filenames used.
@@ -380,19 +395,35 @@ def run_artifact_generation(event_state: EventState) -> tuple[dict, list[str]]:
         f"{event_state.workshop_topic} workshop syllabus template scheduling pacing"
     )
 
+    user_templates = retrieve_user_templates(pathway_id)
+    user_content = retrieve_user_content(
+        pathway_id,
+        f"{event_state.workshop_topic} curriculum content setup guide",
+    )
+
     # Merge contexts and deduplicate sources
-    all_sources = list(set(rag_context["sources"] + topic_context["sources"]))
+    all_sources = list(set(
+        rag_context["sources"] + topic_context["sources"]
+        + user_templates["sources"] + user_content["sources"]
+    ))
     combined_context = rag_context["context"] + "\n\n---\n\n" + topic_context["context"]
 
     prompt = ARTIFACT_GENERATION_PROMPT.format(
         event_state=event_state.to_json(),
         rag_context=combined_context,
         available_sources="\n".join(f"- {s}" for s in all_sources),
+        user_template_context=user_templates["context"] or "No format templates provided.",
+    )
+
+    user_content_section = (
+        f"\n\nAdditional case-specific reference material:\n{user_content['context']}"
+        if user_content["context"] else ""
     )
 
     response = _invoke_llm(
         prompt,
-        "Generate the complete Markdown curriculum bundle for this workshop.",
+        f"Generate the complete Markdown curriculum bundle for this workshop."
+        f"{user_content_section}",
     )
 
     curriculum_bundle = _parse_json_response(response)
@@ -420,8 +451,9 @@ def run_checklist_generation(event_state: EventState) -> dict:
 class WorkflowController:
     """Orchestrates the complete multi-step EventOps AI planning workflow."""
 
-    def __init__(self):
+    def __init__(self, pathway_id: str | None = None):
         self.event_state = EventState()
+        self.pathway_id = pathway_id
         self.gaps = []
         self.clarification_questions = ""
         self.validation_result = {}
@@ -473,7 +505,7 @@ class WorkflowController:
 
     def step_decomposition(self) -> EventState:
         """Run Stage 3: Module Decomposition."""
-        self.event_state = run_module_decomposition(self.event_state)
+        self.event_state = run_module_decomposition(self.event_state, self.pathway_id)
         return self.event_state
 
     def step_validation(self) -> tuple[EventState, dict]:
@@ -485,7 +517,7 @@ class WorkflowController:
 
     def step_generation(self) -> tuple[dict, dict, list[str]]:
         """Run Stage 5: Artifact Generation."""
-        self.curriculum_bundle, self.rag_sources = run_artifact_generation(self.event_state)
+        self.curriculum_bundle, self.rag_sources = run_artifact_generation(self.event_state, self.pathway_id)
         self.coordination_checklist = run_checklist_generation(self.event_state)
         self.event_state.workflow_stage = "complete"
         return self.curriculum_bundle, self.coordination_checklist, self.rag_sources

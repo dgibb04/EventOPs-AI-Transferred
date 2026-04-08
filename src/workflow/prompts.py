@@ -62,6 +62,9 @@ Current Event State:
 Knowledge Base Context (Syllabus Templates & Scheduling Guidelines):
 {rag_context}
 
+User-Provided Format Templates (FOLLOW THESE for module structure and naming conventions — they override defaults):
+{user_template_context}
+
 The event state above includes a "Confirmed decisions from prior clarification" section if the user provided answers during clarification or made corrections. Honour those decisions — they represent confirmed constraints and preferences that must be reflected in the modules.
 
 Rules:
@@ -140,6 +143,9 @@ Current Event State:
 
 Knowledge Base Context:
 {rag_context}
+
+User-Provided Format Templates (FOLLOW THESE for output structure, layout, and formatting — they take precedence over defaults):
+{user_template_context}
 
 IMPORTANT — CITATION REQUIREMENTS:
 You MUST include inline citations in EVERY file you generate using the format [Source: document_name].

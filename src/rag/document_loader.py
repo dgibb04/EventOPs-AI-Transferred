@@ -20,6 +20,9 @@ def load_knowledge_base():
         filename = os.path.basename(doc.metadata.get("source", ""))
         doc.metadata["filename"] = filename
         doc.metadata["doc_id"] = filename.replace(".md", "")
+        doc.metadata["source"] = filename
+        doc.metadata["user_uploaded"] = False
+        doc.metadata["pathway_id"] = None
 
     return documents
 
