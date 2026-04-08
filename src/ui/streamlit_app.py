@@ -16,7 +16,7 @@ from src.output.checklist_generator import save_checklist, generate_full_checkli
 from src.rag.vector_store import build_vector_store, load_vector_store
 from src.rag.user_document_processor import ingest_user_document, list_user_documents, delete_pathway_documents
 from src.config import CHROMA_PERSIST_DIR, GITHUB_TOKEN
-from src.integrations.github_publisher import create_workshop_repo, validate_token
+from src.integrations.github_publisher import create_workshop_repo, validate_token, _sanitize_repo_name
 
 
 def init_session_state():
@@ -617,6 +617,12 @@ def render_complete_stage():
                 "with the **repo** scope checked."
             )
         else:
+            default_repo_name = _sanitize_repo_name(state.workshop_title or "workshop")
+            repo_name_input = st.text_input(
+                "Repository name",
+                value=default_repo_name,
+                help="Letters, numbers, and hyphens only. Will be auto-corrected if invalid.",
+            )
             col1, col2 = st.columns([2, 1])
             with col1:
                 make_private = st.checkbox("Make repository private", value=False)
@@ -637,6 +643,7 @@ def render_complete_stage():
                                 checklist=st.session_state.checklist,
                                 private=make_private,
                                 is_template=mark_as_template,
+                                repo_name_override=repo_name_input.strip() or None,
                             )
                             st.session_state.github_repo_url = result["url"]
                             msg = (

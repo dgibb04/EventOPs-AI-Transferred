@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from github import Github, GithubException
 
 
@@ -21,6 +22,7 @@ def create_workshop_repo(
     checklist: dict,
     private: bool = False,
     is_template: bool = True,
+    repo_name_override: str | None = None,
 ) -> dict:
     """Create a GitHub repository and push all workshop artifacts to it.
 
@@ -38,10 +40,18 @@ def create_workshop_repo(
     g = Github(token)
     user = g.get_user()
 
-    repo_name = _sanitize_repo_name(event_state.workshop_title or "workshop")
+    base_name = _sanitize_repo_name(repo_name_override or event_state.workshop_title or "workshop")
     description = f"Workshop materials: {event_state.workshop_topic}"
     if event_state.event_date:
         description += f" — {event_state.event_date}"
+
+    # Try the base name first; if it already exists append a short timestamp
+    existing_names = {r.name for r in user.get_repos()}
+    if base_name in existing_names:
+        suffix = str(int(time.time()))[-6:]
+        repo_name = f"{base_name}-{suffix}"
+    else:
+        repo_name = base_name
 
     # Create the repository
     repo = user.create_repo(
@@ -52,10 +62,14 @@ def create_workshop_repo(
     )
 
     # Mark as template via PATCH — PyGithub's create_repo() doesn't support this param
+    # Non-fatal: template marking is optional metadata; don't abort the push if it fails
     if is_template:
-        repo._requester.requestJsonAndCheck(
-            "PATCH", repo.url, input={"is_template": True}
-        )
+        try:
+            repo._requester.requestJsonAndCheck(
+                "PATCH", repo.url, input={"is_template": True}
+            )
+        except Exception:
+            pass
 
     files_pushed = []
 
