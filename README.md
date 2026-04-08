@@ -19,6 +19,7 @@ An application designed to streamline the complex planning and content coordinat
 - **Orchestration**: LangChain
 - **UI**: Streamlit
 - **Data Models**: Pydantic
+- **GitHub Integration**: PyGithub
 
 ## Project Structure
 ```
@@ -52,6 +53,8 @@ An application designed to streamline the complex planning and content coordinat
 │   ├── output/                     # Structured output generation
 │   │   ├── curriculum_generator.py # Markdown curriculum bundle generator
 │   │   └── checklist_generator.py  # JSON coordination checklist generator
+│   ├── integrations/               # External service integrations
+│   │   └── github_publisher.py     # GitHub repository creation and file push
 │   └── ui/                         # User interface
 │       └── streamlit_app.py        # Streamlit web application
 ├── scripts/
@@ -80,11 +83,13 @@ An application designed to streamline the complex planning and content coordinat
 3. **Set up environment variables:**
    ```bash
    cp .env.example .env
-   # Edit .env with your Google API key (free tier):
-   # GOOGLE_API_KEY=your_key_here
    ```
-   
-   - See the API key instructions below for how to get the Gemini API key (free tier)
+   Edit `.env` with your API keys:
+   ```
+   GOOGLE_API_KEY=your_key_here
+   GITHUB_TOKEN=your_token_here   # optional — only needed for GitHub export
+   ```
+   - See the **Getting API Keys** section below for instructions on both keys.
 
 4. **Build the knowledge base vector store:**
    ```bash
@@ -100,21 +105,36 @@ An application designed to streamline the complex planning and content coordinat
    python -m streamlit run app.py
    ```
 
-## Getting the API key:
+## Getting API Keys
+
+### Google Gemini API Key (required)
 
 > All Google accounts currently have access to a free tier API key, with a variety of Gemini and Gemma models.
 > Each of these have rate limits corresponding to how powerful each model is.
 > For this project, Gemini 3.1 Flash Lite and Gemini Embedding 1 are used, since they have reasonable rate limits and power.
 
-1. Go to: ```https://aistudio.google.com/api-keys```
+1. Go to: `https://aistudio.google.com/api-keys`
 2. Sign in to your Google account if you haven't already.
 3. Follow any setup steps it gives. (accept terms of service etc)
 4. On the right side of the page, there will be an option to copy the API key (copy icon), next to "Set up billing".
     - Click to copy.
-    - Paste into the .env file, replacing the part after the "=": ```GOOGLE_API_KEY=your_key_here```
+    - Paste into the `.env` file: `GOOGLE_API_KEY=your_key_here`
 5. Done!
 
-> Documentation can be found at: ```https://ai.google.dev/gemini-api/docs/quickstart```
+> Documentation can be found at: `https://ai.google.dev/gemini-api/docs/quickstart`
+
+### GitHub Personal Access Token (optional)
+
+Only required if you want to use the **GitHub Repository Export** feature, which pushes the generated curriculum and checklist directly to a new GitHub repository.
+
+1. Go to **GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic)**
+2. Click **Generate new token (classic)**
+3. Give it a descriptive name (e.g. `EventOps AI`) and set an expiration
+4. Under **Select scopes**, check only **`repo`** (full control of repositories) — no other scopes are needed
+5. Click **Generate token** and copy it immediately (it is only shown once)
+6. Paste it into your `.env` file: `GITHUB_TOKEN=ghp_yourTokenHere`
+
+Once the token is set, a **Push to GitHub** button will appear on the completion screen after artifacts are generated. You can choose to make the repository private and/or mark it as a GitHub template repository.
    
 ## Sample Data:
 - Describe your workshop:
@@ -140,7 +160,7 @@ EventOps AI uses a **5-stage agentic workflow** exposed through a **7-step user 
 4. **Module Decomposition** — Breaks topics into sequential learning modules using RAG-retrieved templates (with correction loop)
 5. **Constraint Validation** — Audits the plan against venue/technical constraints, flags conflicts (with conflict dismissal and re-validation loop)
 6. **Artifact Generation** — Produces deployment-ready Markdown curriculum + JSON coordination checklist
-7. **Completion** — View, download, and export all generated artifacts and event state
+7. **Completion** — View, download, and export all generated artifacts and event state; optionally push to a new GitHub repository
 
 Users can apply free-text corrections and re-run stages at steps 2, 4, and 5 without restarting the workflow. Individual conflicts can be dismissed with resolution notes.
 
@@ -150,6 +170,7 @@ All stages read from and write to a shared **Event State Object** (JSON), ensuri
 
 - **Curriculum Bundle (Markdown)**: Overview page, per-module pages, environment setup guide — all files include inline knowledge base citations `[Source: document_name]`
 - **Coordination Checklist (JSON)**: Pre-event tasks, venue readiness checks, attendee communications, day-of run sheet, conflict flags
+- **GitHub Repository** *(optional)*: All curriculum files and the checklist pushed to a new GitHub repo under `curriculum/` and root. Unresolved high/critical conflicts are automatically opened as GitHub Issues. Requires a `GITHUB_TOKEN` in `.env` — see **Getting API Keys** above.
 
 ## Running Tests
 ```bash

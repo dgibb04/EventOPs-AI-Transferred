@@ -15,7 +15,8 @@ from src.output.curriculum_generator import save_curriculum_bundle, generate_ful
 from src.output.checklist_generator import save_checklist, generate_full_checklist
 from src.rag.vector_store import build_vector_store, load_vector_store
 from src.rag.user_document_processor import ingest_user_document, list_user_documents, delete_pathway_documents
-from src.config import CHROMA_PERSIST_DIR
+from src.config import CHROMA_PERSIST_DIR, GITHUB_TOKEN
+from src.integrations.github_publisher import create_workshop_repo, validate_token
 
 
 def init_session_state():
@@ -44,6 +45,8 @@ def init_session_state():
         st.session_state.dismissed_conflicts = {}  # migrate old index-based format
     if "decomposition_done" not in st.session_state:
         st.session_state.decomposition_done = False
+    if "github_repo_url" not in st.session_state:
+        st.session_state.github_repo_url = ""
     # Migrate stale stage keys from older sessions
     if st.session_state.stage == "decomposition_review":
         st.session_state.stage = "decomposition"
@@ -584,6 +587,55 @@ def render_complete_stage():
         file_name="event_state.json",
         mime="application/json",
     )
+
+    # GitHub Repository Export
+    st.markdown("---")
+    st.subheader("GitHub Repository Export")
+
+    if st.session_state.github_repo_url:
+        st.success(f"Repository created: [{st.session_state.github_repo_url}]({st.session_state.github_repo_url})")
+    else:
+        token = GITHUB_TOKEN
+        if not token:
+            st.info(
+                "Add `GITHUB_TOKEN=ghp_...` to your `.env` file to enable GitHub export. "
+                "Generate a token at GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic), "
+                "with the **repo** scope checked."
+            )
+        else:
+            col1, col2 = st.columns([2, 1])
+            with col1:
+                make_private = st.checkbox("Make repository private", value=False)
+            with col2:
+                mark_as_template = st.checkbox("Mark as template repo", value=True)
+
+            if st.button("Push to GitHub", type="primary"):
+                with st.spinner("Creating GitHub repository and pushing files..."):
+                    try:
+                        is_valid, login_or_err = validate_token(token)
+                        if not is_valid:
+                            st.error(f"GitHub token error: {login_or_err}")
+                        else:
+                            result = create_workshop_repo(
+                                token=token,
+                                event_state=state,
+                                curriculum_bundle=st.session_state.curriculum_bundle,
+                                checklist=st.session_state.checklist,
+                                private=make_private,
+                                is_template=mark_as_template,
+                            )
+                            st.session_state.github_repo_url = result["url"]
+                            msg = (
+                                f"Repository **{result['name']}** created with "
+                                f"{len(result['files_pushed'])} files."
+                            )
+                            if result["issues_created"]:
+                                msg += f" {len(result['issues_created'])} conflict issue(s) opened."
+                            st.success(msg)
+                            st.markdown(f"[Open repository]({result['url']})")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"Failed to create repository: {str(e)}")
 
     st.markdown("---")
     st.markdown(
