@@ -25,6 +25,7 @@ Return your analysis as a JSON object with these fields:
 - audience_skill_level: string (beginner/intermediate/advanced/mixed)
 - total_duration_hours: number
 - event_date: string (if mentioned)
+- start_time: string (24-hour HH:MM format, e.g. "09:00" — if mentioned)
 - learning_outcomes: list of strings
 - expected_attendees: number (0 if not mentioned)
 - venue_type: string (if mentioned)
@@ -215,6 +216,7 @@ Return a JSON object with ONLY the fields that should be updated. Possible field
 - audience_skill_level: string (beginner/intermediate/advanced/mixed)
 - total_duration_hours: number
 - event_date: string
+- start_time: string (24-hour HH:MM format, e.g. "14:00")
 - expected_attendees: number
 - venue_type: string
 - venue_wifi_bandwidth_mbps: number

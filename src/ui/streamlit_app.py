@@ -210,6 +210,7 @@ def render_intake_review_stage():
         st.markdown(f"**Attendees:** {state.expected_attendees or '(not detected)'}")
         st.markdown(f"**Venue Type:** {state.venue.venue_type or '(not detected)'}")
         st.markdown(f"**Event Date:** {state.event_date or '(not detected)'}")
+        st.markdown(f"**Start Time:** {state.start_time or '(not detected)'}")
         if state.learning_outcomes:
             st.markdown("**Learning Outcomes:**")
             for outcome in state.learning_outcomes:
@@ -671,7 +672,7 @@ def render_complete_stage():
         if st.button("Send Emails", type="primary"):
             # split by comma or newline
             import re
-            emails = [e.strip() for e in re.split(r'[,\\n]+', emails_input) if e.strip()]
+            emails = [e.strip() for e in re.split(r'[,\n]+', emails_input) if e.strip()]
             
             if not emails:
                 st.warning("Please provide at least one valid email address.")

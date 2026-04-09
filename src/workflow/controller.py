@@ -100,6 +100,8 @@ def run_intake(user_input: str, event_state: EventState, pathway_id: str | None 
     event_state.audience_skill_level = parsed.get("audience_skill_level", "beginner")
     event_state.total_duration_hours = parsed.get("total_duration_hours", 0)
     event_state.event_date = parsed.get("event_date", "")
+    if parsed.get("start_time"):
+        event_state.start_time = parsed["start_time"]
     event_state.learning_outcomes = parsed.get("learning_outcomes", [])
     event_state.expected_attendees = parsed.get("expected_attendees", 0)
     event_state.instructor_notes = parsed.get("instructor_notes_summary", "")
@@ -180,6 +182,8 @@ Only include fields that were actually addressed in the user's response."""
         event_state.expected_attendees = updates["expected_attendees"]
     if "event_date" in updates:
         event_state.event_date = updates["event_date"]
+    if "start_time" in updates:
+        event_state.start_time = updates["start_time"]
     if "venue_type" in updates:
         event_state.venue.venue_type = updates["venue_type"]
     if "venue_wifi_bandwidth_mbps" in updates:
