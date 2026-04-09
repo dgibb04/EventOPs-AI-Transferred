@@ -71,6 +71,10 @@ class EventState(BaseModel):
     learning_outcomes: list[str] = Field(default_factory=list)
     instructor_notes: str = ""
 
+    # Planned session structure captured at intake (organiser's intended agenda)
+    # Each entry: {title, duration_minutes, description, activities, outcomes}
+    planned_sessions: list[dict] = Field(default_factory=list)
+
     # Confirmed Module Registry
     modules: list[LearningModule] = Field(default_factory=list)
 
@@ -200,6 +204,15 @@ class EventState(BaseModel):
             lines.append(f"Learning Outcomes: {'; '.join(self.learning_outcomes)}")
         if self.instructor_notes:
             lines.append(f"Instructor Notes: {self.instructor_notes[:300]}")
+        if self.planned_sessions:
+            lines.append("\nOrganiser's Intended Session Plan (treat as primary structure for module generation):")
+            for s in self.planned_sessions:
+                duration = f" ({s.get('duration_minutes')} min)" if s.get('duration_minutes') else ""
+                lines.append(f"  - {s.get('title', 'Unnamed')}{duration}: {s.get('description', '')}")
+                if s.get('activities'):
+                    lines.append(f"    Activities: {s['activities']}")
+                if s.get('outcomes'):
+                    lines.append(f"    Outcomes: {s['outcomes']}")
         if self.interaction_history:
             lines.append("\nConfirmed decisions from prior clarification:")
             for entry in self.interaction_history:

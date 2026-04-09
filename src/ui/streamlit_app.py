@@ -216,6 +216,16 @@ def render_intake_review_stage():
             for outcome in state.learning_outcomes:
                 st.markdown(f"- {outcome}")
 
+    if state.planned_sessions:
+        st.markdown("**Planned Sessions (captured from your input):**")
+        for s in state.planned_sessions:
+            duration = f" — {s.get('duration_minutes')} min" if s.get('duration_minutes') else ""
+            st.markdown(f"- **{s.get('title', 'Unnamed')}**{duration}: {s.get('description', '')}")
+            if s.get('activities'):
+                st.markdown(f"  - *Activities:* {s['activities']}")
+            if s.get('outcomes'):
+                st.markdown(f"  - *Outcomes:* {s['outcomes']}")
+
     st.markdown("---")
 
     with st.form("intake_review_form"):
