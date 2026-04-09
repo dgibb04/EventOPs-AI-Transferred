@@ -2,10 +2,12 @@
 
 import os
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from langchain_core.embeddings import Embeddings
 from langchain_chroma import Chroma
 from src.config import (
     GOOGLE_API_KEY,
     EMBEDDING_MODEL,
+    FALLBACK_EMBEDDING_MODEL,
     CHROMA_PERSIST_DIR,
     CHROMA_COLLECTION_NAME,
     RETRIEVER_K,
@@ -15,12 +17,37 @@ from src.rag.document_loader import load_knowledge_base, split_documents
 from src.rag.reranker import rerank_results
 
 
+class FallbackGoogleEmbeddings(Embeddings):
+    """Wrapper to fallback to a secondary embedding model on failure."""
+    def __init__(self, primary: Embeddings, fallback: Embeddings):
+        self.primary = primary
+        self.fallback = fallback
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        try:
+            return self.primary.embed_documents(texts)
+        except Exception as e:
+            print(f"Primary embedding failed, using fallback: {e}")
+            return self.fallback.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        try:
+            return self.primary.embed_query(text)
+        except Exception as e:
+            print(f"Primary embedding failed, using fallback: {e}")
+            return self.fallback.embed_query(text)
+
 def get_embedding_function():
-    """Return the Google Generative AI embedding function."""
-    return GoogleGenerativeAIEmbeddings(
+    """Return the Google Generative AI embedding function with a fallback."""
+    primary = GoogleGenerativeAIEmbeddings(
         model=EMBEDDING_MODEL,
         google_api_key=GOOGLE_API_KEY,
     )
+    fallback = GoogleGenerativeAIEmbeddings(
+        model=FALLBACK_EMBEDDING_MODEL,
+        google_api_key=GOOGLE_API_KEY,
+    )
+    return FallbackGoogleEmbeddings(primary, fallback)
 
 
 def build_vector_store():
