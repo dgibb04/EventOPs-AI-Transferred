@@ -15,6 +15,7 @@ from src.rag.retriever import (
     retrieve_accessibility_standards,
     retrieve_user_templates,
     retrieve_user_content,
+    retrieve_user_content_for_decomposition,
     retrieve_user_planning_details,
 )
 from src.workflow.prompts import (
@@ -222,10 +223,9 @@ def run_module_decomposition(event_state: EventState, pathway_id: str | None = N
     )
 
     user_templates = retrieve_user_templates(pathway_id)
-    user_content = retrieve_user_content(
+    user_content = retrieve_user_content_for_decomposition(
         pathway_id,
-        f"{event_state.workshop_topic} session plan activities exercises schedule agenda modules topics outcomes metrics",
-        k=6,
+        event_state.workshop_topic,
     )
 
     prompt = MODULE_DECOMPOSITION_PROMPT.format(

@@ -189,3 +189,70 @@ def retrieve_user_content(pathway_id: str, query: str, k: int = 3) -> dict:
         "context": "\n\n---\n\n".join(context_parts),
         "sources": sources,
     }
+
+
+def retrieve_user_content_for_decomposition(pathway_id: str | None, topic: str, k_per_query: int = 6) -> dict:
+    """
+    Multi-query retrieval of user-uploaded content specifically for module decomposition.
+
+    Runs 4 targeted queries covering the key dimensions of session planning, deduplicates
+    by content, then reranks the full candidate pool so the most relevant chunks surface
+    regardless of which query found them.
+
+    k_per_query controls how many candidates each query contributes before deduplication
+    and reranking — higher values ensure complete session plans aren't truncated.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    decomposition_queries = [
+        f"{topic} session plan agenda schedule activities order sequence",
+        f"{topic} exercises role-play hands-on group work practicals",
+        f"{topic} outcomes metrics success criteria deliverables participants produce",
+        f"{topic} constraints requirements materials tools no technical background",
+    ]
+
+    vector_store = load_vector_store()
+    doc_filter = {"$and": [
+        {"pathway_id": {"$eq": pathway_id}},
+        {"doc_role": {"$eq": "content"}},
+        {"user_uploaded": {"$eq": True}},
+    ]}
+
+    seen_content = set()
+    all_candidates = []
+
+    for query in decomposition_queries:
+        results = vector_store.similarity_search_with_score(
+            query,
+            k=k_per_query * RERANK_FETCH_MULTIPLIER,
+            filter=doc_filter,
+        )
+        for doc, _ in results:
+            if doc.page_content not in seen_content:
+                seen_content.add(doc.page_content)
+                all_candidates.append({
+                    "content": doc.page_content,
+                    "source": doc.metadata.get("source", "Unknown"),
+                })
+
+    if not all_candidates:
+        return {"context": "", "sources": []}
+
+    # Rerank the full deduplicated pool against a combined query, keep top k_per_query * 2
+    combined_query = f"{topic} session plan activities exercises outcomes constraints"
+    top_k = k_per_query * 2
+    reranked = rerank_results(combined_query, all_candidates, top_k=top_k)
+
+    context_parts = []
+    sources = []
+    for result in reranked:
+        source = result["source"]
+        context_parts.append(f"[Reference: {source}]\n{result['content']}")
+        if source not in sources:
+            sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }
