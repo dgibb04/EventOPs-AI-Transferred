@@ -15,6 +15,7 @@ from src.rag.retriever import (
     retrieve_accessibility_standards,
     retrieve_user_templates,
     retrieve_user_content,
+    retrieve_user_content_for_decomposition,
     retrieve_user_planning_details,
 )
 from src.workflow.prompts import (
@@ -100,9 +101,13 @@ def run_intake(user_input: str, event_state: EventState, pathway_id: str | None 
     event_state.audience_skill_level = parsed.get("audience_skill_level", "beginner")
     event_state.total_duration_hours = parsed.get("total_duration_hours", 0)
     event_state.event_date = parsed.get("event_date", "")
+    if parsed.get("start_time"):
+        event_state.start_time = parsed["start_time"]
     event_state.learning_outcomes = parsed.get("learning_outcomes", [])
     event_state.expected_attendees = parsed.get("expected_attendees", 0)
     event_state.instructor_notes = parsed.get("instructor_notes_summary", "")
+    if parsed.get("planned_sessions"):
+        event_state.planned_sessions = parsed["planned_sessions"]
 
     venue_type = parsed.get("venue_type", "")
     if venue_type:
@@ -180,6 +185,8 @@ Only include fields that were actually addressed in the user's response."""
         event_state.expected_attendees = updates["expected_attendees"]
     if "event_date" in updates:
         event_state.event_date = updates["event_date"]
+    if "start_time" in updates:
+        event_state.start_time = updates["start_time"]
     if "venue_type" in updates:
         event_state.venue.venue_type = updates["venue_type"]
     if "venue_wifi_bandwidth_mbps" in updates:
@@ -216,9 +223,9 @@ def run_module_decomposition(event_state: EventState, pathway_id: str | None = N
     )
 
     user_templates = retrieve_user_templates(pathway_id)
-    user_content = retrieve_user_content(
+    user_content = retrieve_user_content_for_decomposition(
         pathway_id,
-        f"{event_state.workshop_topic} curriculum modules topics",
+        event_state.workshop_topic,
     )
 
     prompt = MODULE_DECOMPOSITION_PROMPT.format(
@@ -230,11 +237,28 @@ def run_module_decomposition(event_state: EventState, pathway_id: str | None = N
         user_content_context=user_content["context"] or "No reference content provided.",
     )
 
+    planned_sessions_text = ""
+    if event_state.planned_sessions:
+        session_lines = []
+        for s in event_state.planned_sessions:
+            duration = f" ({s.get('duration_minutes')} min)" if s.get('duration_minutes') else ""
+            line = f"- {s.get('title', 'Unnamed')}{duration}: {s.get('description', '')}"
+            if s.get('activities'):
+                line += f" | Activities: {s['activities']}"
+            if s.get('outcomes'):
+                line += f" | Outcomes: {s['outcomes']}"
+            session_lines.append(line)
+        planned_sessions_text = (
+            "\n\nORGANISER'S INTENDED SESSION PLAN — use this as the primary module structure:\n"
+            + "\n".join(session_lines)
+        )
+
     response = _invoke_llm(
         prompt,
         f"Decompose this workshop into modules: {event_state.workshop_topic}\n\n"
         f"Instructor notes: {event_state.instructor_notes}\n"
-        f"Learning outcomes: {', '.join(event_state.learning_outcomes)}",
+        f"Learning outcomes: {', '.join(event_state.learning_outcomes)}"
+        f"{planned_sessions_text}",
     )
 
     modules_data = _parse_json_response(response)

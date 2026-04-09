@@ -67,8 +67,13 @@ class EventState(BaseModel):
     audience_skill_level: str = ""  # beginner, intermediate, advanced, mixed
     total_duration_hours: float = 0.0
     event_date: str = ""
+    start_time: str = "09:00"  # 24-hour HH:MM format
     learning_outcomes: list[str] = Field(default_factory=list)
     instructor_notes: str = ""
+
+    # Planned session structure captured at intake (organiser's intended agenda)
+    # Each entry: {title, duration_minutes, description, activities, outcomes}
+    planned_sessions: list[dict] = Field(default_factory=list)
 
     # Confirmed Module Registry
     modules: list[LearningModule] = Field(default_factory=list)
@@ -182,13 +187,32 @@ class EventState(BaseModel):
             f"Topic: {self.workshop_topic or '(not set)'}",
             f"Audience: {self.target_audience or '(not set)'} ({self.audience_skill_level or 'unknown'} level)",
             f"Duration: {self.total_duration_hours} hours",
+            f"Start Time: {self.start_time or '09:00'}",
+            f"Event Date: {self.event_date or '(not set)'}",
             f"Attendees: {self.expected_attendees}",
             f"Venue: {self.venue.venue_type or '(not set)'}",
+            f"Venue Capacity: {self.venue.capacity or '(not set)'}",
+            f"Wi-Fi Bandwidth: {self.venue.wifi_bandwidth_mbps or '(not set)'} Mbps",
+            f"Power Outlets/Seat: {self.venue.power_outlets_per_seat or '(not set)'}",
+            f"Firewall Restrictions: {', '.join(self.venue.firewall_restrictions) if self.venue.firewall_restrictions else 'none'}",
             f"Modules: {len(self.modules)} ({self.get_total_module_duration()} min total)",
             f"Outstanding Items: {len(self.get_unresolved_items())} unresolved",
             f"Conflicts: {len(self.conflict_flags)} detected",
             f"Stage: {self.workflow_stage}",
         ]
+        if self.learning_outcomes:
+            lines.append(f"Learning Outcomes: {'; '.join(self.learning_outcomes)}")
+        if self.instructor_notes:
+            lines.append(f"Instructor Notes: {self.instructor_notes[:300]}")
+        if self.planned_sessions:
+            lines.append("\nOrganiser's Intended Session Plan (treat as primary structure for module generation):")
+            for s in self.planned_sessions:
+                duration = f" ({s.get('duration_minutes')} min)" if s.get('duration_minutes') else ""
+                lines.append(f"  - {s.get('title', 'Unnamed')}{duration}: {s.get('description', '')}")
+                if s.get('activities'):
+                    lines.append(f"    Activities: {s['activities']}")
+                if s.get('outcomes'):
+                    lines.append(f"    Outcomes: {s['outcomes']}")
         if self.interaction_history:
             lines.append("\nConfirmed decisions from prior clarification:")
             for entry in self.interaction_history:

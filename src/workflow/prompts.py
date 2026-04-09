@@ -25,13 +25,21 @@ Return your analysis as a JSON object with these fields:
 - audience_skill_level: string (beginner/intermediate/advanced/mixed)
 - total_duration_hours: number
 - event_date: string (if mentioned)
+- start_time: string (24-hour HH:MM format, e.g. "09:00" — if mentioned)
 - learning_outcomes: list of strings
 - expected_attendees: number (0 if not mentioned)
 - venue_type: string (if mentioned)
 - instructor_notes_summary: string (key points from their notes and uploaded documents)
+- planned_sessions: list of objects — extract EVERY specific session, activity, exercise, or agenda item mentioned in either source. Each object has:
+  - title: string (name of the session or activity)
+  - duration_minutes: number (if specified, else null)
+  - description: string (what happens in this session)
+  - activities: string (specific exercises, role-plays, group work, etc. if mentioned)
+  - outcomes: string (what participants should achieve or produce, e.g. "draft Kanban board", if mentioned)
 - identified_gaps: list of strings (information that is still missing after reading all sources)
 
 Only list something as a gap if it is genuinely absent from both the user's description AND the uploaded documents.
+If no specific sessions are mentioned, return planned_sessions as an empty list.
 Respond ONLY with the JSON object, no other text."""
 
 CLARIFICATION_SYSTEM_PROMPT = """You are EventOps AI, an intelligent workshop planning assistant. You are in the CLARIFICATION stage.
@@ -70,10 +78,16 @@ Knowledge Base Context (Syllabus Templates & Scheduling Guidelines):
 User-Provided Format Templates (FOLLOW THESE for module structure and naming conventions — they override defaults):
 {user_template_context}
 
-User-Provided Reference Content (domain knowledge, course notes, reading lists — use this to inform module topics, depth, and terminology):
+User-Provided Reference Content (session plans, activity sequences, exercises, metrics, and domain knowledge from the organiser's uploaded documents):
 {user_content_context}
 
 The event state above includes a "Confirmed decisions from prior clarification" section if the user provided answers during clarification or made corrections. Honour those decisions — they represent confirmed constraints and preferences that must be reflected in the modules.
+
+IMPORTANT — USER CONTENT AUTHORITY:
+If the user-provided reference content contains an explicit session plan, activity list, schedule, or sequence of exercises, treat it as the PRIMARY structure for module generation. Extract each named session or activity as its own module, preserving the organiser's intended order, durations, and descriptions.
+The KB guidelines govern timing rules and break placement. The user content governs WHAT sessions exist and WHAT each session contains.
+If the user content specifies success metrics or desired outcomes per session (e.g. "each team leaves with a draft board"), capture these in the module's learning_objectives.
+Only fall back to generating modules from scratch if no session-level structure is present in the user content.
 
 Rules:
 1. Each content module should be 45-90 minutes maximum
@@ -215,6 +229,7 @@ Return a JSON object with ONLY the fields that should be updated. Possible field
 - audience_skill_level: string (beginner/intermediate/advanced/mixed)
 - total_duration_hours: number
 - event_date: string
+- start_time: string (24-hour HH:MM format, e.g. "14:00")
 - expected_attendees: number
 - venue_type: string
 - venue_wifi_bandwidth_mbps: number

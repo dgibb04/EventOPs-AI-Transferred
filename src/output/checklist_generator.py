@@ -24,19 +24,31 @@ def save_checklist(event_state: EventState, checklist: dict) -> str:
     return filepath
 
 
+def _parse_start_minutes(start_time: str) -> int:
+    """Parse HH:MM string to total minutes since midnight."""
+    try:
+        h, m = start_time.strip().split(":")
+        return int(h) * 60 + int(m)
+    except Exception:
+        return 9 * 60
+
+
+def _fmt_time(total_minutes: int) -> str:
+    h, m = divmod(total_minutes, 60)
+    return f"{h:02d}:{m:02d}"
+
+
 def generate_day_of_runsheet(event_state: EventState) -> list[dict]:
     """Generate a time-indexed run sheet for event day from the module registry."""
     runsheet = []
     cumulative_minutes = 0
-    start_hour = 9  # Default 9 AM start
+    start_offset = _parse_start_minutes(getattr(event_state, "start_time", "09:00"))
 
     for module in event_state.modules:
-        start_h, start_m = divmod(cumulative_minutes, 60)
         end_minutes = cumulative_minutes + module.duration_minutes
-        end_h, end_m = divmod(end_minutes, 60)
 
         entry = {
-            "time": f"{start_hour + start_h}:{start_m:02d} - {start_hour + end_h}:{end_m:02d}",
+            "time": f"{_fmt_time(start_offset + cumulative_minutes)} - {_fmt_time(start_offset + end_minutes)}",
             "module": module.title,
             "type": module.module_type,
             "duration_minutes": module.duration_minutes,
@@ -103,7 +115,7 @@ def generate_full_checklist(event_state: EventState, llm_checklist: dict) -> dic
 
     checklist["day_of_runsheet"] = generate_day_of_runsheet(event_state)
 
-    checklist["conflict_flags"] = [
+    checklist["conflict_resolutions"] = [
         {
             "type": c.get("type", "UNKNOWN"),
             "severity": c.get("severity", "medium"),
@@ -111,6 +123,7 @@ def generate_full_checklist(event_state: EventState, llm_checklist: dict) -> dic
             "suggested_resolution": c.get("suggested_resolution", ""),
         }
         for c in event_state.conflict_flags
+        if not c.get("dismissed", False)
     ]
 
     checklist["outstanding_items"] = [

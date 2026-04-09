@@ -35,6 +35,21 @@ def save_curriculum_bundle(event_state: EventState, curriculum_bundle: dict) -> 
     return workshop_dir
 
 
+def _parse_start_hour(start_time: str) -> int:
+    """Parse HH:MM start time string to total minutes since midnight."""
+    try:
+        h, m = start_time.strip().split(":")
+        return int(h) * 60 + int(m)
+    except Exception:
+        return 9 * 60  # fallback to 9 AM
+
+
+def _minutes_to_time(total_minutes: int) -> str:
+    """Convert total minutes since midnight to HH:MM string."""
+    h, m = divmod(total_minutes, 60)
+    return f"{h:02d}:{m:02d}"
+
+
 def generate_schedule_table(event_state: EventState) -> str:
     """Generate a Markdown schedule table from the module registry."""
     lines = [
@@ -42,13 +57,14 @@ def generate_schedule_table(event_state: EventState) -> str:
         "|-----------|--------|----------|------|",
     ]
 
+    start_offset = _parse_start_hour(getattr(event_state, "start_time", "09:00"))
     cumulative_minutes = 0
     for module in event_state.modules:
-        start_h, start_m = divmod(cumulative_minutes, 60)
+        slot_start = _minutes_to_time(start_offset + cumulative_minutes)
         end_minutes = cumulative_minutes + module.duration_minutes
-        end_h, end_m = divmod(end_minutes, 60)
+        slot_end = _minutes_to_time(start_offset + end_minutes)
 
-        time_slot = f"{9 + start_h}:{start_m:02d} - {9 + end_h}:{end_m:02d}"
+        time_slot = f"{slot_start} - {slot_end}"
         module.time_slot = time_slot
 
         lines.append(
@@ -203,22 +219,30 @@ def generate_full_bundle(event_state: EventState, llm_bundle: dict, rag_sources:
     """
     bundle = {}
 
-    if "overview.md" in llm_bundle:
-        bundle["overview.md"] = llm_bundle["overview.md"]
-    else:
-        bundle["overview.md"] = generate_overview_page(event_state, rag_sources)
+    # Normalise LLM bundle keys once for fuzzy matching
+    llm_keys = {k.lower().replace(" ", "_"): (k, v) for k, v in llm_bundle.items()}
+
+    def _llm_get(canonical: str):
+        """Return LLM content whose key loosely matches canonical, or None."""
+        canonical_norm = canonical.lower().replace(" ", "_")
+        if canonical_norm in llm_keys:
+            return llm_keys[canonical_norm][1]
+        # Partial match: e.g. LLM emits "module_1_intro.md" for "module_01_introduction_to_python.md"
+        for key_norm, (_, content) in llm_keys.items():
+            if key_norm.startswith(canonical_norm[:8]):  # match on "module_0" prefix
+                return content
+        return None
+
+    overview = _llm_get("overview.md")
+    bundle["overview.md"] = overview if overview else generate_overview_page(event_state, rag_sources)
 
     for i, module in enumerate(event_state.modules, 1):
         filename = f"module_{i:02d}_{_sanitize_filename(module.title)}.md"
-        if filename in llm_bundle:
-            bundle[filename] = llm_bundle[filename]
-        else:
-            bundle[filename] = generate_module_page(module, i, rag_sources)
+        content = _llm_get(filename)
+        bundle[filename] = content if content else generate_module_page(module, i, rag_sources)
 
-    if "setup_guide.md" in llm_bundle:
-        bundle["setup_guide.md"] = llm_bundle["setup_guide.md"]
-    else:
-        bundle["setup_guide.md"] = _generate_fallback_setup_guide(event_state, rag_sources)
+    setup = _llm_get("setup_guide.md")
+    bundle["setup_guide.md"] = setup if setup else _generate_fallback_setup_guide(event_state, rag_sources)
 
     return bundle
 
