@@ -88,6 +88,8 @@ An application designed to streamline the complex planning and content coordinat
    ```
    GOOGLE_API_KEY=your_key_here
    GITHUB_TOKEN=your_token_here   # optional — only needed for GitHub export
+   RESEND_API_KEY=your_key_here   # optional — only needed for emailing schedules
+   RESEND_FROM_EMAIL="EventOps AI <noreply@mail.study-share.app>" # optional — defaults to this exact address
    ```
    - See the **Getting API Keys** section below for instructions on both keys.
 
