@@ -1,0 +1,3 @@
+# Workshop Description — Paste into Step 1
+
+I'm organising a two-day Cloud and DevOps Fundamentals workshop for 15 mid-level software engineers at a SaaS company. We have a dedicated lab room with workstations for both days, 6 hours of content each day. Participants write code daily (mostly Python and Java) but have no cloud or infrastructure experience. I want to cover AWS core services (EC2, S3, RDS, IAM), containerisation with Docker, container orchestration basics with Kubernetes, and a CI/CD pipeline walkthrough using GitHub Actions. Each participant will have a temporary AWS sandbox account. All labs are hands-on with real infrastructure.

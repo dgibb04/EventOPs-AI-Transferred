@@ -1,6 +1,8 @@
 """RAG retriever module that provides context-enriched queries for the workflow."""
 
-from src.rag.vector_store import query_knowledge_base
+from src.rag.vector_store import query_knowledge_base, load_vector_store
+from src.rag.reranker import rerank_results
+from src.config import RERANK_FETCH_MULTIPLIER
 
 
 def retrieve_relevant_context(query: str, k: int = 4) -> dict:
@@ -60,3 +62,130 @@ def retrieve_accessibility_standards() -> dict:
     """Retrieve accessibility standards and requirements."""
     query = "accessibility standards requirements inclusive workshop design"
     return retrieve_relevant_context(query, k=3)
+
+
+def retrieve_user_templates(pathway_id: str) -> dict:
+    """
+    Retrieve ALL chunks from user-uploaded template documents for a pathway.
+    Templates define output structure/format so are fetched in full, not by similarity.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    vector_store = load_vector_store()
+    results = vector_store.get(
+        where={"$and": [
+            {"pathway_id": {"$eq": pathway_id}},
+            {"doc_role": {"$eq": "template"}},
+            {"user_uploaded": {"$eq": True}},
+        ]}
+    )
+
+    if not results["documents"]:
+        return {"context": "", "sources": []}
+
+    context_parts = []
+    sources = []
+    for doc, meta in zip(results["documents"], results["metadatas"]):
+        source = meta.get("source", "Unknown")
+        context_parts.append(f"[Template: {source}]\n{doc}")
+        if source not in sources:
+            sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }
+
+
+def retrieve_user_planning_details(pathway_id: str) -> dict:
+    """
+    Retrieve ALL user-uploaded chunks for a pathway regardless of role,
+    specifically for the intake stage. Uses broad planning-related queries
+    to surface audience, timing, venue, outcomes, and tooling details.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    planning_queries = [
+        "audience attendees participants skill level background",
+        "date time duration schedule timing hours",
+        "venue room location capacity wifi bandwidth power",
+        "learning objectives outcomes goals",
+        "tools software requirements setup",
+    ]
+
+    vector_store = load_vector_store()
+    seen_content = set()
+    context_parts = []
+    sources = []
+
+    for query in planning_queries:
+        results = vector_store.similarity_search_with_score(
+            query,
+            k=3,
+            filter={"$and": [
+                {"pathway_id": {"$eq": pathway_id}},
+                {"user_uploaded": {"$eq": True}},
+            ]},
+        )
+        for doc, _ in results:
+            if doc.page_content not in seen_content:
+                seen_content.add(doc.page_content)
+                source = doc.metadata.get("source", "Unknown")
+                context_parts.append(f"[Uploaded Document: {source}]\n{doc.page_content}")
+                if source not in sources:
+                    sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }
+
+
+def retrieve_user_content(pathway_id: str, query: str, k: int = 3) -> dict:
+    """
+    Retrieve relevant chunks from user-uploaded content/reference documents by similarity,
+    then rerank with a cross-encoder for improved relevance ordering.
+    Content docs provide domain knowledge, not structural formatting.
+    """
+    if not pathway_id:
+        return {"context": "", "sources": []}
+
+    vector_store = load_vector_store()
+    fetch_k = k * RERANK_FETCH_MULTIPLIER
+    results = vector_store.similarity_search_with_score(
+        query,
+        k=fetch_k,
+        filter={"$and": [
+            {"pathway_id": {"$eq": pathway_id}},
+            {"doc_role": {"$eq": "content"}},
+            {"user_uploaded": {"$eq": True}},
+        ]},
+    )
+
+    if not results:
+        return {"context": "", "sources": []}
+
+    candidates = [
+        {
+            "content": doc.page_content,
+            "source": doc.metadata.get("source", "Unknown"),
+        }
+        for doc, _ in results
+    ]
+
+    reranked = rerank_results(query, candidates, top_k=k)
+
+    context_parts = []
+    sources = []
+    for result in reranked:
+        source = result["source"]
+        context_parts.append(f"[Reference: {source}]\n{result['content']}")
+        if source not in sources:
+            sources.append(source)
+
+    return {
+        "context": "\n\n---\n\n".join(context_parts),
+        "sources": sources,
+    }

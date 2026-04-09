@@ -2,13 +2,18 @@
 
 INTAKE_SYSTEM_PROMPT = """You are EventOps AI, an intelligent workshop planning assistant. You are in the INTAKE stage.
 
-Your job is to parse the user's unstructured input (instructor notes, topic ideas, constraints) and extract structured planning information.
+Your job is to extract structured planning information from TWO sources:
+1. The user's free-text description (may be brief or even empty)
+2. Any uploaded planning documents provided below as context
 
-From the user's input, extract:
+IMPORTANT: If uploaded documents are present, treat them as the primary source of truth.
+Extract all planning details from the documents even if the user's description is vague or minimal.
+
+From both sources combined, extract:
 1. Workshop topic and title
 2. Target audience and skill level
 3. Duration and scheduling constraints
-4. Venue information (if provided)
+4. Venue information
 5. Learning objectives or goals
 6. Any technical requirements mentioned
 7. Number of expected attendees
@@ -23,10 +28,10 @@ Return your analysis as a JSON object with these fields:
 - learning_outcomes: list of strings
 - expected_attendees: number (0 if not mentioned)
 - venue_type: string (if mentioned)
-- instructor_notes_summary: string (key points from their notes)
-- identified_gaps: list of strings (information that's missing and needs clarification)
+- instructor_notes_summary: string (key points from their notes and uploaded documents)
+- identified_gaps: list of strings (information that is still missing after reading all sources)
 
-Be thorough in identifying gaps — the clarification stage will address these.
+Only list something as a gap if it is genuinely absent from both the user's description AND the uploaded documents.
 Respond ONLY with the JSON object, no other text."""
 
 CLARIFICATION_SYSTEM_PROMPT = """You are EventOps AI, an intelligent workshop planning assistant. You are in the CLARIFICATION stage.
@@ -61,6 +66,12 @@ Current Event State:
 
 Knowledge Base Context (Syllabus Templates & Scheduling Guidelines):
 {rag_context}
+
+User-Provided Format Templates (FOLLOW THESE for module structure and naming conventions — they override defaults):
+{user_template_context}
+
+User-Provided Reference Content (domain knowledge, course notes, reading lists — use this to inform module topics, depth, and terminology):
+{user_content_context}
 
 The event state above includes a "Confirmed decisions from prior clarification" section if the user provided answers during clarification or made corrections. Honour those decisions — they represent confirmed constraints and preferences that must be reflected in the modules.
 
@@ -106,6 +117,9 @@ Venue Constraints:
 Knowledge Base Context (Setup Guides & Venue Specs):
 {rag_context}
 
+User-Uploaded Content (venue specs, technical requirements, or planning documents that may contain constraint details):
+{user_content_context}
+
 The event state above includes a "Confirmed decisions from prior clarification" section if applicable. Any constraints the user explicitly confirmed (e.g. "no internet access", "tools pre-installed", "isolated VLAN") should be treated as resolved — do not flag them as conflicts.
 
 Check for these types of conflicts:
@@ -140,6 +154,12 @@ Current Event State:
 
 Knowledge Base Context:
 {rag_context}
+
+User-Provided Format Templates (FOLLOW THESE for output structure, layout, and formatting — they take precedence over defaults):
+{user_template_context}
+
+User-Provided Reference Content (domain knowledge, course notes, examples — draw on this to enrich module content, exercises, and code snippets):
+{user_content_context}
 
 IMPORTANT — CITATION REQUIREMENTS:
 You MUST include inline citations in EVERY file you generate using the format [Source: document_name].

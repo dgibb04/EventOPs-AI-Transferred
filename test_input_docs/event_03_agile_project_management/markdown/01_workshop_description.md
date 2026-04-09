@@ -1,0 +1,3 @@
+# Workshop Description — Paste into Step 1
+
+I'm running a half-day Agile and Project Management Fundamentals workshop for 18 team leads and product owners at a mid-sized product company. We have a large meeting room booked for 4 hours. Participants have managed projects using ad-hoc methods but have no formal Agile training. I want to cover the Agile Manifesto and core principles, Scrum roles and ceremonies, Kanban board design and flow metrics, and a practical retrospective exercise the teams can use immediately. No laptops required — this is a collaborative, discussion and activity based session. Participants work across engineering, design, and marketing functions.

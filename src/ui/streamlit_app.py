@@ -4,6 +4,9 @@ import streamlit as st
 import json
 import os
 import sys
+import uuid
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -11,13 +14,17 @@ from src.workflow.controller import WorkflowController
 from src.output.curriculum_generator import save_curriculum_bundle, generate_full_bundle
 from src.output.checklist_generator import save_checklist, generate_full_checklist
 from src.rag.vector_store import build_vector_store, load_vector_store
-from src.config import CHROMA_PERSIST_DIR
+from src.rag.user_document_processor import ingest_user_document, list_user_documents, delete_pathway_documents
+from src.config import CHROMA_PERSIST_DIR, GITHUB_TOKEN
+from src.integrations.github_publisher import create_workshop_repo, validate_token, _sanitize_repo_name
 
 
 def init_session_state():
     """Initialize Streamlit session state variables."""
+    if "pathway_id" not in st.session_state:
+        st.session_state.pathway_id = str(uuid.uuid4())
     if "controller" not in st.session_state:
-        st.session_state.controller = WorkflowController()
+        st.session_state.controller = WorkflowController(pathway_id=st.session_state.pathway_id)
     if "stage" not in st.session_state:
         st.session_state.stage = "input"
     if "gaps" not in st.session_state:
@@ -38,6 +45,8 @@ def init_session_state():
         st.session_state.dismissed_conflicts = {}  # migrate old index-based format
     if "decomposition_done" not in st.session_state:
         st.session_state.decomposition_done = False
+    if "github_repo_url" not in st.session_state:
+        st.session_state.github_repo_url = ""
     # Migrate stale stage keys from older sessions
     if st.session_state.stage == "decomposition_review":
         st.session_state.stage = "decomposition"
@@ -81,6 +90,8 @@ def render_sidebar():
 
         st.markdown("---")
         if st.button("🔄 Reset Planning Session"):
+            if "pathway_id" in st.session_state:
+                delete_pathway_documents(st.session_state.pathway_id)
             for key in list(st.session_state.keys()):
                 del st.session_state[key]
             st.rerun()
@@ -93,6 +104,64 @@ def render_input_stage():
         "Provide your workshop details below — topic, audience, duration, venue, "
         "and any instructor notes or raw planning materials."
     )
+
+    # --- Reference document upload ---
+    st.subheader("Reference Documents (optional)")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.markdown("**Format Templates**")
+        st.caption("Documents that define output structure — e.g. your curriculum template, module format, house style. The LLM will follow these for layout and naming.")
+        template_files = st.file_uploader(
+            "Upload format templates",
+            type=["pdf", "docx", "doc", "pptx", "txt"],
+            accept_multiple_files=True,
+            key="template_uploader",
+            label_visibility="collapsed",
+        )
+
+    with col2:
+        st.markdown("**Reference Content**")
+        st.caption("Domain material the LLM should draw on — e.g. existing course notes, reading lists, technical docs. Treated as additional context about this specific case.")
+        content_files = st.file_uploader(
+            "Upload reference content",
+            type=["pdf", "docx", "doc", "pptx", "txt"],
+            accept_multiple_files=True,
+            key="content_uploader",
+            label_visibility="collapsed",
+        )
+
+    already_indexed = set(list_user_documents(st.session_state.pathway_id))
+
+    def _process_uploads(files, doc_role):
+        for f in files:
+            if f.name in already_indexed:
+                st.info(f"{f.name} already indexed.")
+                continue
+            with st.spinner(f"Processing {f.name}..."):
+                try:
+                    suffix = Path(f.name).suffix
+                    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                        tmp.write(f.read())
+                        tmp_path = tmp.name
+                    result = ingest_user_document(tmp_path, st.session_state.pathway_id, doc_role=doc_role)
+                    os.unlink(tmp_path)
+                    already_indexed.add(result["file"])
+                    st.success(f"{result['file']} — {result['chunks_added']} chunks indexed as {doc_role}.")
+                except Exception as e:
+                    st.error(f"Failed to process {f.name}: {e}")
+
+    if template_files:
+        _process_uploads(template_files, "template")
+    if content_files:
+        _process_uploads(content_files, "content")
+
+    existing_docs = list_user_documents(st.session_state.pathway_id)
+    if existing_docs:
+        st.markdown("**Indexed for this session:** " + ", ".join(f"`{d}`" for d in existing_docs))
+
+    st.markdown("---")
 
     with st.form("intake_form"):
         user_input = st.text_area(
@@ -383,18 +452,26 @@ def render_validation_stage():
     st.markdown("---")
     st.subheader("Make Adjustments")
     st.markdown(
-        "Describe any changes to address remaining conflicts — "
-        "e.g. adjust venue details, swap a module, change timing. "
+        "Describe any changes to address remaining conflicts. "
+        "Use the first box for event/venue details and the second for module schedule changes. "
         "After submitting you can re-run validation."
     )
 
     with st.form("validation_corrections_form"):
-        corrections = st.text_area(
-            "Corrections (optional)",
-            height=110,
+        state_corrections = st.text_area(
+            "Event / Venue corrections (optional)",
+            height=90,
             placeholder=(
                 "Example: The venue actually has 100 Mbps Wi-Fi, not shared. "
-                "Remove the Docker module and replace it with a pre-built VM exercise."
+                "Expected attendees is 20, not 40."
+            ),
+        )
+        module_corrections = st.text_area(
+            "Module schedule corrections (optional)",
+            height=90,
+            placeholder=(
+                "Example: Split the hands-on lab into two 45-minute modules. "
+                "Add a 15-minute break after mod_03. Remove the Docker module."
             ),
         )
         col1, col2, col3 = st.columns(3)
@@ -406,21 +483,26 @@ def render_validation_stage():
             proceed_btn = st.form_submit_button("Proceed to Generation →")
 
     if apply_and_revalidate:
-        if corrections.strip():
-            with st.spinner("Applying corrections..."):
-                try:
-                    st.session_state.controller.step_apply_state_corrections(corrections)
-                except Exception as e:
-                    st.error(f"Error applying corrections: {str(e)}")
-                    st.stop()
+        with st.spinner("Applying corrections..."):
+            try:
+                if state_corrections.strip():
+                    st.session_state.controller.step_apply_state_corrections(state_corrections)
+                if module_corrections.strip():
+                    st.session_state.controller.step_apply_module_corrections(module_corrections)
+            except Exception as e:
+                st.error(f"Error applying corrections: {str(e)}")
+                st.stop()
         st.session_state.validation_result = {}
         st.rerun()
 
     if apply_only:
-        if corrections.strip():
+        if state_corrections.strip() or module_corrections.strip():
             with st.spinner("Applying corrections..."):
                 try:
-                    st.session_state.controller.step_apply_state_corrections(corrections)
+                    if state_corrections.strip():
+                        st.session_state.controller.step_apply_state_corrections(state_corrections)
+                    if module_corrections.strip():
+                        st.session_state.controller.step_apply_module_corrections(module_corrections)
                     st.success("Corrections applied. Click 'Apply & Re-validate' to re-check conflicts, or proceed when ready.")
                 except Exception as e:
                     st.error(f"Error applying corrections: {str(e)}")
@@ -502,12 +584,13 @@ def render_complete_stage():
             for action in entry.get("action_items", []):
                 st.markdown(f"  - {action}")
 
-    if checklist.get("conflict_flags"):
+    if checklist.get("conflict_resolutions"):
         st.subheader("⚠️ Unresolved Conflict Flags")
-        for flag in checklist["conflict_flags"]:
-            st.warning(f"**[{flag['severity'].upper()}] {flag['type']}:** {flag['description']}")
-            if flag.get("suggested_resolution"):
-                st.info(f"Suggested: {flag['suggested_resolution']}")
+        for flag in checklist["conflict_resolutions"]:
+            priority = flag.get("priority", flag.get("severity", "medium"))
+            st.warning(f"**[{priority.upper()}] {flag.get('task', flag.get('description', ''))}**")
+            if flag.get("notes") or flag.get("suggested_resolution"):
+                st.info(flag.get("notes") or flag.get("suggested_resolution"))
 
     # Event State Export
     st.subheader("💾 Event State Object")
@@ -518,6 +601,62 @@ def render_complete_stage():
         file_name="event_state.json",
         mime="application/json",
     )
+
+    # GitHub Repository Export
+    st.markdown("---")
+    st.subheader("GitHub Repository Export")
+
+    if st.session_state.github_repo_url:
+        st.success(f"Repository created: [{st.session_state.github_repo_url}]({st.session_state.github_repo_url})")
+    else:
+        token = GITHUB_TOKEN
+        if not token:
+            st.info(
+                "Add `GITHUB_TOKEN=ghp_...` to your `.env` file to enable GitHub export. "
+                "Generate a token at GitHub → Settings → Developer settings → Personal access tokens → Tokens (classic), "
+                "with the **repo** scope checked."
+            )
+        else:
+            default_repo_name = _sanitize_repo_name(state.workshop_title or "workshop")
+            repo_name_input = st.text_input(
+                "Repository name",
+                value=default_repo_name,
+                help="Letters, numbers, and hyphens only. Will be auto-corrected if invalid.",
+            )
+            col1, col2 = st.columns([2, 1])
+            with col1:
+                make_private = st.checkbox("Make repository private", value=False)
+            with col2:
+                mark_as_template = st.checkbox("Mark as template repo", value=True)
+
+            if st.button("Push to GitHub", type="primary"):
+                with st.spinner("Creating GitHub repository and pushing files..."):
+                    try:
+                        is_valid, login_or_err = validate_token(token)
+                        if not is_valid:
+                            st.error(f"GitHub token error: {login_or_err}")
+                        else:
+                            result = create_workshop_repo(
+                                token=token,
+                                event_state=state,
+                                curriculum_bundle=st.session_state.curriculum_bundle,
+                                checklist=st.session_state.checklist,
+                                private=make_private,
+                                is_template=mark_as_template,
+                                repo_name_override=repo_name_input.strip() or None,
+                            )
+                            st.session_state.github_repo_url = result["url"]
+                            msg = (
+                                f"Repository **{result['name']}** created with "
+                                f"{len(result['files_pushed'])} files."
+                            )
+                            if result["issues_created"]:
+                                msg += f" {len(result['issues_created'])} conflict issue(s) opened."
+                            st.success(msg)
+                            st.markdown(f"[Open repository]({result['url']})")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"Failed to create repository: {str(e)}")
 
     st.markdown("---")
     st.markdown(
