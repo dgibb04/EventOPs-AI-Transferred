@@ -7,6 +7,8 @@ load_dotenv()
 
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+RESEND_FROM_EMAIL = os.getenv("RESEND_FROM_EMAIL", "EventOps AI <noreply@mail.study-share.app>")
 
 LLM_MODEL = "gemini-3.1-flash-lite-preview"
 EMBEDDING_MODEL = "models/gemini-embedding-2-preview"

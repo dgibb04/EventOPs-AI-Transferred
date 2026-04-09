@@ -15,8 +15,9 @@ from src.output.curriculum_generator import save_curriculum_bundle, generate_ful
 from src.output.checklist_generator import save_checklist, generate_full_checklist
 from src.rag.vector_store import build_vector_store, load_vector_store
 from src.rag.user_document_processor import ingest_user_document, list_user_documents, delete_pathway_documents
-from src.config import CHROMA_PERSIST_DIR, GITHUB_TOKEN
+from src.config import CHROMA_PERSIST_DIR, GITHUB_TOKEN, RESEND_API_KEY
 from src.integrations.github_publisher import create_workshop_repo, validate_token, _sanitize_repo_name
+from src.integrations.resend_email import send_schedule_emails
 
 
 def init_session_state():
@@ -657,6 +658,41 @@ def render_complete_stage():
                             st.rerun()
                     except Exception as e:
                         st.error(f"Failed to create repository: {str(e)}")
+
+    st.markdown("---")
+    st.subheader("Email Notifications")
+    
+    if not RESEND_API_KEY:
+        st.info("Add `RESEND_API_KEY=re_...` to your `.env` file to enable email notifications via Resend.")
+    else:
+        st.markdown("Notify attendees about the workshop schedule and optionally share the generated GitHub repository link.")
+        emails_input = st.text_area("Attendee Emails (one per line or comma-separated)", help="e.g. attendee@example.com, speaker@example.com")
+        
+        if st.button("Send Emails", type="primary"):
+            # split by comma or newline
+            import re
+            emails = [e.strip() for e in re.split(r'[,\\n]+', emails_input) if e.strip()]
+            
+            if not emails:
+                st.warning("Please provide at least one valid email address.")
+            else:
+                with st.spinner("Sending emails via Resend..."):
+                    try:
+                        github_url = st.session_state.get("github_repo_url")
+                        results = send_schedule_emails(
+                            email_list=emails,
+                            event_state=state,
+                            checklist=st.session_state.checklist,
+                            github_url=github_url
+                        )
+                        if results["success"] > 0:
+                            st.success(f"Successfully sent {results['success']} email(s).")
+                        if results["failed"] > 0:
+                            st.error(f"Failed to send {results['failed']} email(s).")
+                            for error in results["errors"]:
+                                st.error(error)
+                    except Exception as e:
+                        st.error(f"An error occurred while sending emails: {e}")
 
     st.markdown("---")
     st.markdown(
