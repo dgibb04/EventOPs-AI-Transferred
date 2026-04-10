@@ -137,6 +137,15 @@ Only required if you want to use the **GitHub Repository Export** feature, which
 6. Paste it into your `.env` file: `GITHUB_TOKEN=ghp_yourTokenHere`
 
 Once the token is set, a **Push to GitHub** button will appear on the completion screen after artifacts are generated. You can choose to make the repository private and/or mark it as a GitHub template repository.
+
+### Resend API Key (optional)
+
+Only required if you want to use the **Email Notifications** feature, which emails generated day-of schedules and GitHub links to attendees directly.
+
+1. Go to [Resend API Keys](https://resend.com/api-keys)
+2. Click **Create API Key**. Give it **Sending access**.
+3. Copy it and paste it into your `.env` file as `RESEND_API_KEY=re_yourTokenHere`.
+4. *Important*: For free accounts, you can only send test emails to your own registered email address. **To send emails to external recipients**, you must verify a domain at [resend.com/domains](https://resend.com/domains) and set your custom sender address in `.env`: `RESEND_FROM_EMAIL="Your Name <noreply@yourdomain.com>"`.
    
 ## Sample Data:
 - Describe your workshop:
@@ -162,7 +171,7 @@ EventOps AI uses a **5-stage agentic workflow** exposed through a **7-step user 
 4. **Module Decomposition** — Breaks topics into sequential learning modules using RAG-retrieved templates (with correction loop)
 5. **Constraint Validation** — Audits the plan against venue/technical constraints, flags conflicts (with conflict dismissal and re-validation loop)
 6. **Artifact Generation** — Produces deployment-ready Markdown curriculum + JSON coordination checklist
-7. **Completion** — View, download, and export all generated artifacts and event state; optionally push to a new GitHub repository
+7. **Completion** — View, download, and export all generated artifacts and event state; optionally push to a new GitHub repository, and optionally send email schedules to attendees
 
 Users can apply free-text corrections and re-run stages at steps 2, 4, and 5 without restarting the workflow. Individual conflicts can be dismissed with resolution notes.
 
@@ -173,6 +182,7 @@ All stages read from and write to a shared **Event State Object** (JSON), ensuri
 - **Curriculum Bundle (Markdown)**: Overview page, per-module pages, environment setup guide — all files include inline knowledge base citations `[Source: document_name]`
 - **Coordination Checklist (JSON)**: Pre-event tasks, venue readiness checks, attendee communications, day-of run sheet, conflict flags
 - **GitHub Repository** *(optional)*: All curriculum files and the checklist pushed to a new GitHub repo under `curriculum/` and root. Unresolved high/critical conflicts are automatically opened as GitHub Issues. Requires a `GITHUB_TOKEN` in `.env` — see **Getting API Keys** above.
+- **Email Notifications** *(optional)*: Automatically email the generated curriculum schedule and GitHub repository link to a list of attendees. Requires a `RESEND_API_KEY` in `.env` and a verified sending domain.
 
 ## Running Tests
 ```bash
